@@ -1,0 +1,208 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ROLE_LABEL, ROLES, type Role } from "@/lib/auth/roles";
+import { buttonClass, Field, inputClass, subButtonClass } from "../form-ui";
+
+type Department = { id: number; code: string; name: string };
+
+async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+  const res = await fetch(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { ok: res.ok, data: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+export function DepartmentForm() {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="mt-4 flex flex-wrap items-end gap-2 border-t border-neutral-200 pt-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const fd = new FormData(form);
+        const r = await send("/api/admin/departments", "POST", { code: fd.get("code"), name: fd.get("name") });
+        if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
+        else {
+          setError(null);
+          form.reset();
+          router.refresh();
+        }
+      }}
+    >
+      <Field label="部門コード" className="w-32">
+        <input name="code" required placeholder="SALES" className={`${inputClass} font-mono uppercase`} />
+      </Field>
+      <Field label="部門名" className="w-48">
+        <input name="name" required placeholder="営業部" className={inputClass} />
+      </Field>
+      <button type="submit" className={buttonClass}>
+        部門を追加
+      </button>
+      {error && <p className="w-full text-sm text-red-700">{error}</p>}
+    </form>
+  );
+}
+
+/** 一度だけ表示する初期パスワード */
+function IssuedPassword({ loginId, password, onClose }: { loginId: string; password: string; onClose: () => void }) {
+  return (
+    <div className="mt-3 rounded-md border border-sky-300 bg-sky-50 p-3 text-sm">
+      <p>
+        「{loginId}」の初期パスワード：<code className="rounded bg-white px-2 py-0.5 font-mono text-base">{password}</code>
+      </p>
+      <p className="mt-1 text-xs text-neutral-600">
+        この画面を閉じると二度と表示されません。本人に安全な方法で伝えてください。初回ログイン時に変更を求めます。
+      </p>
+      <button type="button" onClick={onClose} className={`${subButtonClass} mt-2 py-1 text-xs`}>
+        伝えたので閉じる
+      </button>
+    </div>
+  );
+}
+
+export function UserForm({ departments }: { departments: Department[] }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [issued, setIssued] = useState<{ loginId: string; password: string } | null>(null);
+  return (
+    <>
+      <form
+        className="mt-4 flex flex-wrap items-end gap-2 border-t border-neutral-200 pt-3"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const fd = new FormData(form);
+          const loginId = String(fd.get("loginId") ?? "");
+          const r = await send("/api/admin/users", "POST", {
+            loginId,
+            name: fd.get("name"),
+            role: fd.get("role"),
+            departmentId: fd.get("departmentId") || null,
+          });
+          if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
+          else {
+            setError(null);
+            setIssued({ loginId: loginId.trim().toLowerCase(), password: String(r.data.password) });
+            form.reset();
+            router.refresh();
+          }
+        }}
+      >
+        <Field label="ログイン ID" className="w-36">
+          <input name="loginId" required placeholder="yamada" className={`${inputClass} font-mono`} />
+        </Field>
+        <Field label="氏名" className="w-36">
+          <input name="name" required className={inputClass} />
+        </Field>
+        <Field label="役割" className="w-40">
+          <select name="role" defaultValue="registrant" className={inputClass}>
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="部門" className="w-40">
+          <select name="departmentId" defaultValue="" className={inputClass}>
+            <option value="">（なし）</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <button type="submit" className={buttonClass}>
+          利用者を追加
+        </button>
+        {error && <p className="w-full text-sm text-red-700">{error}</p>}
+      </form>
+      {issued && <IssuedPassword {...issued} onClose={() => setIssued(null)} />}
+    </>
+  );
+}
+
+export function UserRowControls({
+  user,
+  departments,
+  isSelf,
+}: {
+  user: { id: number; role: Role; departmentId: number | null; active: boolean };
+  departments: Department[];
+  isSelf: boolean;
+}) {
+  const router = useRouter();
+  const [role, setRole] = useState<Role>(user.role);
+  const [departmentId, setDepartmentId] = useState(user.departmentId === null ? "" : String(user.departmentId));
+  const [active, setActive] = useState(user.active);
+  const [error, setError] = useState<string | null>(null);
+  const [issued, setIssued] = useState<string | null>(null);
+  const dirty = role !== user.role || departmentId !== (user.departmentId === null ? "" : String(user.departmentId)) || active !== user.active;
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} w-40`} disabled={isSelf}>
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r]}
+            </option>
+          ))}
+        </select>
+        <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`}>
+          <option value="">（なし）</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1 text-xs">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} disabled={isSelf} />
+          有効
+        </label>
+        <button
+          type="button"
+          disabled={!dirty}
+          className={`${subButtonClass} py-1 text-xs`}
+          onClick={async () => {
+            const r = await send(`/api/admin/users/${user.id}`, "PATCH", { role, departmentId: departmentId || null, active });
+            if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
+            else {
+              setError(null);
+              router.refresh();
+            }
+          }}
+        >
+          保存
+        </button>
+        {!isSelf && (
+          <button
+            type="button"
+            className="text-xs text-sky-700 underline"
+            onClick={async () => {
+              const r = await send(`/api/admin/users/${user.id}/reset-password`, "POST");
+              if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
+              else {
+                setError(null);
+                setIssued(String(r.data.password));
+                router.refresh();
+              }
+            }}
+          >
+            パスワードを再発行
+          </button>
+        )}
+      </div>
+      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+      {issued && <IssuedPassword loginId="" password={issued} onClose={() => setIssued(null)} />}
+    </div>
+  );
+}

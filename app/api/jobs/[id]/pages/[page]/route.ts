@@ -1,14 +1,14 @@
 import fs from "node:fs/promises";
-import { rejectNonLocal } from "@/lib/scan/request-guard";
+import { requireApiUser } from "@/lib/auth/session";
 import { getJob, isValidJobId, pageImagePath } from "@/lib/scan/jobs";
 
 export async function GET(request: Request, ctx: RouteContext<"/api/jobs/[id]/pages/[page]">) {
-  const rejected = rejectNonLocal(request, { mutating: false });
-  if (rejected) return rejected;
+  const auth = await requireApiUser(request, { mutating: false });
+  if (auth.error) return auth.error;
   const { id, page } = await ctx.params;
   const job = isValidJobId(id) ? getJob(id) : undefined;
   const n = Number(page);
-  if (!job || !/^\d+$/.test(page) || n < 1 || n > job.pageCount) {
+  if (!job || job.ownerId !== auth.user.id || !/^\d+$/.test(page) || n < 1 || n > job.pageCount) {
     return new Response("Not found", { status: 404 });
   }
   try {

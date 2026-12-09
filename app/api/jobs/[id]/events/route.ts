@@ -1,13 +1,14 @@
-import { rejectNonLocal } from "@/lib/scan/request-guard";
-import { getJob, isValidJobId, subscribe } from "@/lib/scan/jobs";
+import { requireApiUser } from "@/lib/auth/session";
+import { getJob, isSettled, isValidJobId, subscribe } from "@/lib/scan/jobs";
 import type { Job } from "@/lib/scan/types";
 
 // チェックの進捗を Server-Sent Events で配信する。更新のたびにジョブ全体を送る。
 export async function GET(request: Request, ctx: RouteContext<"/api/jobs/[id]/events">) {
-  const rejected = rejectNonLocal(request, { mutating: false });
-  if (rejected) return rejected;
+  const auth = await requireApiUser(request, { mutating: false });
+  if (auth.error) return auth.error;
   const { id } = await ctx.params;
-  if (!isValidJobId(id) || !getJob(id)) {
+  // 他の利用者のジョブは存在しないものとして扱う
+  if (!isValidJobId(id) || getJob(id)?.ownerId !== auth.user.id) {
     return Response.json({ error: "ジョブが見つかりません" }, { status: 404 });
   }
 
@@ -25,7 +26,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/jobs/[id]/ev
       const send = (job: Job) => {
         if (closed) return;
         controller.enqueue(encoder.encode(`event: job\ndata: ${JSON.stringify(job)}\n\n`));
-        if (job.status !== "processing") close();
+        if (isSettled(job)) close();
       };
       unsubscribe = subscribe(id, send);
       request.signal.addEventListener("abort", close);

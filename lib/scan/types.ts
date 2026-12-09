@@ -1,3 +1,5 @@
+import type { AutoRenewal, DocType } from "@/lib/docs/metadata";
+
 export type Severity = "warn" | "ng";
 export type Verdict = "pending" | "ok" | "warn" | "ng";
 
@@ -55,6 +57,27 @@ export type PageResult = {
 
 export type JobStatus = "processing" | "done" | "error";
 
+/** AI が書類から読み取ったメタデータの候補（入力欄の初期値にする） */
+export type ExtractedMetadata = {
+  docType: DocType | null;
+  title: string | null;
+  txnDate: string | null;
+  counterparty: string | null;
+  parties: string[];
+  amount: number | null;
+  contractStart: string | null;
+  contractEnd: string | null;
+  autoRenewal: AutoRenewal;
+  elapsedMs: number;
+};
+
+export type Extraction = {
+  /** waiting: チェック完了待ち / skipped: 再スキャンが必要なため読み取らない */
+  status: "waiting" | "running" | "done" | "error" | "skipped";
+  result: ExtractedMetadata | null;
+  error: string | null;
+};
+
 export type Job = {
   id: string;
   fileName: string;
@@ -67,4 +90,9 @@ export type Job = {
   error: string | null;
   /** 全体の処理時間（完了時） */
   elapsedMs: number | null;
+  /** アップロードした利用者（本人だけが結果を見られる） */
+  ownerId: number;
+  extraction: Extraction;
+  /** 登録を申請した場合の文書 ID */
+  registeredDocumentId: number | null;
 };
