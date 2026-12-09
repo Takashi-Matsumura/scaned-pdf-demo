@@ -1,0 +1,65 @@
+import fs from "node:fs/promises";
+import { requireApiUser } from "@/lib/auth/session";
+import { UPLOAD_ROLES } from "@/lib/auth/roles";
+import { getJob, inputPdfPath, isValidJobId, markRegistered } from "@/lib/scan/jobs";
+import { parseMetadata, todayJst } from "@/lib/docs/metadata";
+import { getDepartment, registerDocument, UserError } from "@/lib/docs/repository";
+
+// 品質チェックを終えた PDF の登録を申請する
+export async function POST(request: Request) {
+  const auth = await requireApiUser(request, { mutating: true, roles: UPLOAD_ROLES });
+  if (auth.error) return auth.error;
+  const { user } = auth;
+
+  let body: { jobId?: unknown; metadata?: unknown; qualityConfirmed?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return Response.json({ error: "入力を読み取れませんでした" }, { status: 400 });
+  }
+  const jobId = typeof body.jobId === "string" ? body.jobId : "";
+  const job = isValidJobId(jobId) ? getJob(jobId) : undefined;
+  if (!job || job.ownerId !== user.id) {
+    return Response.json({ error: "チェック結果が見つかりません。もう一度アップロードしてください" }, { status: 404 });
+  }
+  if (job.status !== "done") return Response.json({ error: "チェックが終わっていません" }, { status: 409 });
+  if (job.verdict === "ng") return Response.json({ error: "再スキャンが必要な書類は登録できません" }, { status: 409 });
+  if (job.verdict === "warn" && body.qualityConfirmed !== true) {
+    return Response.json({ error: "要確認の指摘を目視で確かめたことにチェックを入れてください" }, { status: 400 });
+  }
+  if (job.registeredDocumentId !== null) {
+    return Response.json({ error: "この PDF は登録を申請済みです" }, { status: 409 });
+  }
+
+  const parsed = parseMetadata(body.metadata, todayJst());
+  if (!parsed.ok) return Response.json({ error: "入力内容を確認してください", fields: parsed.errors }, { status: 400 });
+  const m = parsed.value;
+  // 部門は本人の部門に限る（システム管理者は選べる）
+  if (user.role !== "admin" && m.departmentId !== user.departmentId) {
+    return Response.json({ error: "自部門の書類だけを登録できます", fields: { departmentId: "自部門を選んでください" } }, { status: 403 });
+  }
+  if (!getDepartment(m.departmentId)) {
+    return Response.json({ error: "部門が見つかりません", fields: { departmentId: "部門を選んでください" } }, { status: 400 });
+  }
+
+  const ppis = job.pages.map((p) => p.metrics?.ppi).filter((v): v is number => typeof v === "number");
+  const warnings = [...job.documentIssues, ...job.pages.flatMap((p) => p.issues)].filter((i) => i.severity === "warn");
+  try {
+    // 申請の処理中に同じジョブで二重に申請されないよう、先に印を付ける
+    job.registeredDocumentId = -1;
+    const id = await registerDocument(user, inputPdfPath(job.id), job.fileName, m, {
+      pageCount: job.pageCount,
+      minPpi: ppis.length ? Math.round(Math.min(...ppis)) : null,
+      verdict: job.verdict === "warn" ? "warn" : "ok",
+      note: warnings.map((w) => w.message).join(" / "),
+    });
+    markRegistered(job, id);
+    await fs.rm(inputPdfPath(job.id), { force: true });
+    return Response.json({ id }, { status: 201 });
+  } catch (e) {
+    job.registeredDocumentId = null;
+    if (e instanceof UserError) return Response.json({ error: e.message }, { status: e.status });
+    console.error(e);
+    return Response.json({ error: "登録の申請に失敗しました" }, { status: 500 });
+  }
+}

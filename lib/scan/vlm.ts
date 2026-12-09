@@ -45,7 +45,23 @@ function parse(content: string): Omit<VlmResult, "elapsedMs"> {
   };
 }
 
-async function requestOnce(jpeg: Buffer): Promise<Omit<VlmResult, "elapsedMs">> {
+/**
+ * 画像と質問を送り、JSON スキーマに沿った応答（文字列）を受け取る。
+ * 送り先はローカルの llama-server のみ。
+ */
+export async function askVlm({
+  images,
+  prompt,
+  schemaName,
+  schema,
+  maxTokens,
+}: {
+  images: Buffer[];
+  prompt: string;
+  schemaName: string;
+  schema: object;
+  maxTokens: number;
+}): Promise<string> {
   assertLocal(BASE_URL);
   const res = await fetch(new URL("/v1/chat/completions", BASE_URL), {
     method: "POST",
@@ -53,20 +69,20 @@ async function requestOnce(jpeg: Buffer): Promise<Omit<VlmResult, "elapsedMs">> 
     signal: AbortSignal.timeout(TIMEOUT_MS),
     body: JSON.stringify({
       temperature: 0,
-      max_tokens: 300,
+      max_tokens: maxTokens,
       response_format: {
         type: "json_schema",
-        json_schema: { name: "page_check", schema: SCHEMA, strict: true },
+        json_schema: { name: schemaName, schema, strict: true },
       },
       messages: [
         {
           role: "user",
           content: [
-            {
+            ...images.map((jpeg) => ({
               type: "image_url",
               image_url: { url: `data:image/jpeg;base64,${jpeg.toString("base64")}` },
-            },
-            { type: "text", text: PROMPT },
+            })),
+            { type: "text", text: prompt },
           ],
         },
       ],
@@ -78,6 +94,11 @@ async function requestOnce(jpeg: Buffer): Promise<Omit<VlmResult, "elapsedMs">> 
   const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const content = body.choices?.[0]?.message?.content;
   if (!content) throw new Error("VLM の応答が空です");
+  return content;
+}
+
+async function requestOnce(jpeg: Buffer): Promise<Omit<VlmResult, "elapsedMs">> {
+  const content = await askVlm({ images: [jpeg], prompt: PROMPT, schemaName: "page_check", schema: SCHEMA, maxTokens: 300 });
   return parse(content);
 }
 

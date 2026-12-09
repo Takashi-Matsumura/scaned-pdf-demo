@@ -1,0 +1,156 @@
+import { Suspense } from "react";
+import { requirePageUser } from "@/lib/auth/session";
+import { ROLE_DESCRIPTION, ROLE_LABEL, ROLES } from "@/lib/auth/roles";
+import { listUsers } from "@/lib/auth/admin";
+import { db, verifyAuditChain } from "@/lib/db";
+import { listDepartments } from "@/lib/docs/repository";
+import { DOCUMENT_ROOT } from "@/lib/server/config";
+import AppHeader from "../app-header";
+import { Loading } from "../form-ui";
+import { DepartmentForm, UserForm, UserRowControls } from "./admin-forms";
+
+export default function AdminPage() {
+  return (
+    <main className="flex w-full flex-1 flex-col px-4 py-4">
+      <Suspense fallback={<Loading />}>
+        <Content />
+      </Suspense>
+    </main>
+  );
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  login: "ログイン",
+  login_failed: "ログイン失敗",
+  logout: "ログアウト",
+  password_changed: "パスワード変更",
+  user_created: "利用者を作成",
+  user_updated: "利用者を変更",
+  password_reset: "パスワードを再発行",
+  department_created: "部門を作成",
+  document_registered: "登録を申請",
+  document_confirmed: "登録を確定",
+  document_rejected: "差し戻し",
+  document_viewed: "PDF を閲覧",
+  index_exported: "索引簿を出力",
+};
+
+function jst(iso: string): string {
+  return new Date(Date.parse(iso) + 9 * 3600_000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+async function Content() {
+  const user = await requirePageUser();
+  if (user.role !== "admin") {
+    return <p className="p-6 text-sm">この画面はシステム管理者だけが使えます。</p>;
+  }
+  const departments = listDepartments();
+  const users = listUsers();
+  const chain = verifyAuditChain();
+  const recent = db()
+    .prepare(
+      `SELECT a.id, a.at, a.action, a.document_id, u.name AS user_name
+         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 50`,
+    )
+    .all() as Array<{ id: number; at: string; action: string; document_id: number | null; user_name: string | null }>;
+
+  return (
+    <>
+      <AppHeader user={user} current="admin" />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <section className="rounded-lg border border-neutral-300 bg-white p-4">
+          <h2 className="font-bold">部門</h2>
+          <p className="mt-1 text-xs text-neutral-500">
+            部門コードは保存先のフォルダ名になります（{DOCUMENT_ROOT}/部門コード/年/）。作成後は変更できません。
+          </p>
+          <table className="mt-3 w-full text-sm">
+            <thead className="text-left text-xs text-neutral-500">
+              <tr>
+                <th className="py-1">コード</th>
+                <th className="py-1">部門名</th>
+              </tr>
+            </thead>
+            <tbody>
+              {departments.map((d) => (
+                <tr key={d.id} className="border-t border-neutral-100">
+                  <td className="py-1.5 font-mono">{d.code}</td>
+                  <td className="py-1.5">{d.name}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <DepartmentForm />
+        </section>
+
+        <section className="rounded-lg border border-neutral-300 bg-white p-4">
+          <h2 className="font-bold">役割</h2>
+          <dl className="mt-2 space-y-1.5 text-sm">
+            {ROLES.map((r) => (
+              <div key={r}>
+                <dt className="inline font-semibold">{ROLE_LABEL[r]}</dt>
+                <dd className="inline text-neutral-600">：{ROLE_DESCRIPTION[r]}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="rounded-lg border border-neutral-300 bg-white p-4 xl:col-span-2">
+          <h2 className="font-bold">利用者</h2>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-neutral-500">
+                <tr>
+                  <th className="py-1 pr-3">ログイン ID</th>
+                  <th className="py-1 pr-3">氏名</th>
+                  <th className="py-1">役割・部門・状態</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id} className={`border-t border-neutral-100 ${u.active ? "" : "text-neutral-400"}`}>
+                    <td className="py-1.5 pr-3 font-mono">{u.login_id}</td>
+                    <td className="py-1.5 pr-3">
+                      {u.name}
+                      {u.must_change_password === 1 && <span className="ml-1 text-xs text-amber-700">初期パスワード</span>}
+                    </td>
+                    <td className="py-1.5">
+                      <UserRowControls
+                        user={{ id: u.id, role: u.role, departmentId: u.department_id, active: u.active === 1 }}
+                        departments={departments}
+                        isSelf={u.id === user.id}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <UserForm departments={departments} />
+        </section>
+
+        <section className="rounded-lg border border-neutral-300 bg-white p-4 xl:col-span-2">
+          <h2 className="font-bold">監査ログ</h2>
+          <p className={`mt-1 text-sm ${chain.ok ? "text-emerald-700" : "font-bold text-red-700"}`}>
+            {chain.ok
+              ? `全 ${chain.count} 件の記録を検証しました。書き換え・削除は見つかりません。`
+              : `記録 #${chain.brokenAt} 以降でハッシュ値の連鎖が一致しません。書き換えや削除の可能性があります。`}
+          </p>
+          <table className="mt-3 w-full text-sm">
+            <tbody>
+              {recent.map((a) => (
+                <tr key={a.id} className="border-t border-neutral-100">
+                  <td className="py-1 pr-3 tabular-nums text-neutral-500">{jst(a.at)}</td>
+                  <td className="py-1 pr-3">{a.user_name ?? "—"}</td>
+                  <td className="py-1">
+                    {ACTION_LABEL[a.action] ?? a.action}
+                    {a.document_id !== null && <span className="ml-1 font-mono text-xs">D{String(a.document_id).padStart(6, "0")}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </>
+  );
+}

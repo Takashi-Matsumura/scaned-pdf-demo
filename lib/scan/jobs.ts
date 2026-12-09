@@ -5,12 +5,14 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { analyzePage } from "./image-checks";
 import { checkPageWithVlm } from "./vlm";
+import { extractMetadata } from "./extract";
+import { OWN_COMPANY_NAMES } from "@/lib/server/config";
 import { checkPageSequence } from "./page-numbers";
 import { getImagePpiByPage, getPageCount, getPageSizes, renderPage } from "./pdf";
 import type { Issue, Job, PageResult, Verdict } from "./types";
 
-// デモ用：ジョブはメモリに、ページ画像はローカルディスク（data/jobs）に置く。
-// アップロードされた PDF は処理後に削除し、ジョブは保持期限を過ぎたら消す。
+// ジョブはメモリに、PDF とページ画像はローカルディスク（data/jobs）に置く。
+// PDF は登録の申請まで残し、ジョブは保持期限を過ぎたら PDF ごと消す。
 
 export const MAX_PAGES = 200;
 /** 表示用の解像度（拡大しても読めるように高め） */
@@ -61,6 +63,20 @@ export function jobDir(id: string): string {
 
 export function pageImagePath(id: string, page: number): string {
   return path.join(jobDir(id), `p-${page}.jpg`);
+}
+
+export function inputPdfPath(id: string): string {
+  return path.join(jobDir(id), "input.pdf");
+}
+
+/** チェックとメタデータの読み取りがすべて終わったか */
+export function isSettled(job: Job): boolean {
+  return job.status !== "processing" && job.extraction.status !== "waiting" && job.extraction.status !== "running";
+}
+
+export function markRegistered(job: Job, documentId: number) {
+  job.registeredDocumentId = documentId;
+  emit(job);
 }
 
 export function subscribe(id: string, listener: (job: Job) => void): () => void {
@@ -114,20 +130,33 @@ function jobVerdict(job: Job): Verdict {
 async function cleanupExpired() {
   const now = Date.now();
   for (const [id, job] of store.jobs) {
-    if (job.status !== "processing" && now - Date.parse(job.createdAt) > RETENTION_MS) {
+    if (isSettled(job) && now - Date.parse(job.createdAt) > RETENTION_MS) {
       store.jobs.delete(id);
       await fs.rm(jobDir(id), { recursive: true, force: true });
     }
   }
+  // サーバの再起動でメモリから消えたジョブのファイルも片付ける
+  let names: string[] = [];
+  try {
+    names = await fs.readdir(DATA_DIR);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!isValidJobId(name) || store.jobs.has(name)) continue;
+    const dir = path.join(DATA_DIR, name);
+    const stat = await fs.stat(dir).catch(() => null);
+    if (stat && now - stat.mtimeMs > 10 * 60_000) await fs.rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** アップロードされた PDF を保存し、チェックをバックグラウンドで開始する */
-export async function createJob(fileName: string, pdf: Buffer): Promise<Job> {
+export async function createJob(fileName: string, pdf: Buffer, ownerId: number): Promise<Job> {
   await cleanupExpired();
   const id = randomUUID();
   const dir = jobDir(id);
   await fs.mkdir(dir, { recursive: true });
-  const pdfPath = path.join(dir, "input.pdf");
+  const pdfPath = inputPdfPath(id);
   await fs.writeFile(pdfPath, pdf);
 
   const job: Job = {
@@ -141,6 +170,9 @@ export async function createJob(fileName: string, pdf: Buffer): Promise<Job> {
     verdict: "pending",
     error: null,
     elapsedMs: null,
+    ownerId,
+    extraction: { status: "waiting", result: null, error: null },
+    registeredDocumentId: null,
   };
   store.jobs.set(id, job);
 
@@ -250,9 +282,34 @@ async function runJob(job: Job, pdfPath: string) {
     job.error = e instanceof Error ? e.message : String(e);
   } finally {
     job.elapsedMs = Date.now() - started;
-    await fs.rm(pdfPath, { force: true });
+    if (job.status === "error") await fs.rm(pdfPath, { force: true });
     update();
   }
+
+  // ③再スキャンが不要なら、登録用のメタデータを読み取る
+  if (job.status !== "done" || job.verdict === "ng") {
+    job.extraction = { status: "skipped", result: null, error: null };
+    update();
+    return;
+  }
+  job.extraction = { status: "running", result: null, error: null };
+  update();
+  try {
+    const pageNos = job.pageCount > 1 ? [1, job.pageCount] : [1];
+    const images = await Promise.all(
+      pageNos.map((n) =>
+        sharp(pageImagePath(job.id, n))
+          .resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 85 })
+          .toBuffer(),
+      ),
+    );
+    const result = await withVlmSlot(() => extractMetadata(images, OWN_COMPANY_NAMES));
+    job.extraction = { status: "done", result, error: null };
+  } catch (e) {
+    job.extraction = { status: "error", result: null, error: e instanceof Error ? e.message : String(e) };
+  }
+  update();
 }
 
 function mergeVlmIssues(page: PageResult) {

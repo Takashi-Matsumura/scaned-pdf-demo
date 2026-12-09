@@ -1,13 +1,17 @@
 import { createJob } from "@/lib/scan/jobs";
-import { rejectNonLocal } from "@/lib/scan/request-guard";
+import { requireApiUser } from "@/lib/auth/session";
+import { canUpload, UPLOAD_ROLES } from "@/lib/auth/roles";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 /** multipart の境界やヘッダの分の余裕 */
 const MULTIPART_OVERHEAD = 64 * 1024;
 
 export async function POST(request: Request) {
-  const rejected = rejectNonLocal(request, { mutating: true });
-  if (rejected) return rejected;
+  const auth = await requireApiUser(request, { mutating: true, roles: UPLOAD_ROLES });
+  if (auth.error) return auth.error;
+  if (!canUpload(auth.user)) {
+    return Response.json({ error: "部門が設定されていないため登録できません。管理者に連絡してください" }, { status: 403 });
+  }
 
   // 本文を読み込む前にサイズを確かめる（巨大な本文でメモリを使い切らないため）
   const length = Number(request.headers.get("content-length"));
@@ -36,6 +40,6 @@ export async function POST(request: Request) {
   if (buf.subarray(0, 5).toString("latin1") !== "%PDF-") {
     return Response.json({ error: "PDF ファイルではありません" }, { status: 400 });
   }
-  const job = await createJob(file.name || "document.pdf", buf);
+  const job = await createJob(file.name || "document.pdf", buf, auth.user.id);
   return Response.json({ id: job.id }, { status: 202 });
 }

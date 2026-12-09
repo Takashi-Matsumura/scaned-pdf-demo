@@ -1,0 +1,43 @@
+import path from "node:path";
+
+// サーバの設定。すべて環境変数で変えられる。
+
+const root = process.cwd();
+
+/** アプリのデータ（データベース・一時ファイル）の置き場所 */
+export const DATA_ROOT = path.resolve(process.env.DATA_ROOT ?? path.join(root, "data"));
+
+/** 登録が確定した PDF の保存先（社内サーバの所定のディレクトリ） */
+export const DOCUMENT_ROOT = path.resolve(process.env.DOCUMENT_ROOT ?? path.join(DATA_ROOT, "documents"));
+
+/** 確認待ちの PDF の置き場所 */
+export const STAGING_DIR = path.join(DATA_ROOT, "staging");
+
+export const DB_PATH = path.join(DATA_ROOT, "app.db");
+
+/** 自社名。AI が「取引先」に自社名を拾わないようにするために使う（カンマ区切りで複数可） */
+export const OWN_COMPANY_NAMES = (process.env.OWN_COMPANY_NAME ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+/** ログインの有効時間 */
+export const SESSION_HOURS = Number(process.env.SESSION_HOURS ?? 12);
+
+/**
+ * ローカル以外に、アクセスを受け付けるホスト名（カンマ区切り、ポート付きも可）。
+ * 例: docs.example.local,docs.example.local:3000
+ */
+export const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS ?? "")
+  .split(",")
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+
+/** HTTPS で公開するときは true にする（Cookie に Secure を付ける） */
+export const COOKIE_SECURE = process.env.COOKIE_SECURE === "true";
+
+/** 保存期限の初期値（取引年月日からの年数） */
+export const DEFAULT_RETENTION_YEARS = Number(process.env.DEFAULT_RETENTION_YEARS ?? 10);
+
+/** 受領から入力までの期限（営業日）。超えたら警告する */
+export const ENTRY_DEADLINE_BUSINESS_DAYS = Number(process.env.ENTRY_DEADLINE_BUSINESS_DAYS ?? 7);

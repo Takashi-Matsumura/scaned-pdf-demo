@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Issue, Job, PageResult, Verdict } from "@/lib/scan/types";
 import { PageImage, mark, numberIssues } from "./page-image";
 import PageViewer from "./page-viewer";
+import Link from "next/link";
+import { documentCode } from "@/lib/docs/metadata";
+import RegisterPanel, { type RegisterContext } from "./register-panel";
 
 type Entry =
   | { key: string; fileName: string; state: "uploading" }
@@ -45,7 +48,7 @@ function entryVerdict(e: Entry): Verdict {
   return e.job?.verdict ?? "pending";
 }
 
-export default function ScanChecker() {
+export default function ScanChecker({ registerContext }: { registerContext: RegisterContext }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -70,7 +73,9 @@ export default function ScanChecker() {
       es.addEventListener("job", (ev) => {
         const job = JSON.parse((ev as MessageEvent<string>).data) as Job;
         update(key, { key, fileName, state: "tracking", job, id });
-        if (job.status !== "processing") {
+        const settled =
+          job.status !== "processing" && job.extraction.status !== "waiting" && job.extraction.status !== "running";
+        if (settled) {
           es.close();
           sources.current.delete(key);
         }
@@ -113,6 +118,16 @@ export default function ScanChecker() {
     },
     [track, update],
   );
+
+  const markRegistered = useCallback((key: string, documentId: number) => {
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.key === key && e.state === "tracking" && e.job
+          ? { ...e, job: { ...e.job, registeredDocumentId: documentId } }
+          : e,
+      ),
+    );
+  }, []);
 
   const selected = entries.find((e) => e.key === selectedKey) ?? entries[entries.length - 1] ?? null;
   const hasEntries = entries.length > 0;
@@ -175,7 +190,9 @@ export default function ScanChecker() {
             type="button"
             onClick={() => setSelectedKey(e.key)}
             className={`flex max-w-72 shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-sm ${
-              selected?.key === e.key ? "border-neutral-800 bg-white font-semibold" : "border-neutral-300 bg-neutral-50 hover:bg-white"
+              selected?.key === e.key
+                ? "border-neutral-800 bg-white font-semibold"
+                : "border-neutral-300 bg-neutral-50 hover:bg-white"
             }`}
           >
             <Badge verdict={entryVerdict(e)} />
@@ -194,14 +211,30 @@ export default function ScanChecker() {
         {fileInput}
       </div>
 
-      {selected && <Workspace key={selected.key} entry={selected} />}
+      {selected && (
+        <Workspace
+          key={selected.key}
+          entry={selected}
+          registerContext={registerContext}
+          onRegistered={(id) => markRegistered(selected.key, id)}
+        />
+      )}
     </div>
   );
 }
 
 /** 1ファイル分の確認画面（左：拡大ページ、右：チェック結果） */
-function Workspace({ entry }: { entry: Entry }) {
+function Workspace({
+  entry,
+  registerContext,
+  onRegistered,
+}: {
+  entry: Entry;
+  registerContext: RegisterContext;
+  onRegistered: (documentId: number) => void;
+}) {
   const [pageNo, setPageNo] = useState(1);
+  const [mode, setMode] = useState<"result" | "register">("result");
   const [navigated, setNavigated] = useState(false);
 
   const job = entry.state === "tracking" ? entry.job : null;
@@ -227,7 +260,11 @@ function Workspace({ entry }: { entry: Entry }) {
     return <Notice>「{entry.fileName}」をアップロードしています…</Notice>;
   }
   if (entry.state === "failed") {
-    return <Notice tone="error">「{entry.fileName}」を受け付けできませんでした：{entry.error}</Notice>;
+    return (
+      <Notice tone="error">
+        「{entry.fileName}」を受け付けできませんでした：{entry.error}
+      </Notice>
+    );
   }
   if (!job || pages.length === 0) {
     return job?.status === "error" ? (
@@ -264,7 +301,9 @@ function Workspace({ entry }: { entry: Entry }) {
                 aria-label={`${p.page} 枚目（${VERDICT_LABEL[p.verdict]}）`}
               >
                 <PageImage jobId={entry.id} page={p} showRegions={false} />
-                <span className={`absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold ${VERDICT_STYLE[p.verdict]}`}>
+                <span
+                  className={`absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold ${VERDICT_STYLE[p.verdict]}`}
+                >
                   {p.page}
                 </span>
               </button>
@@ -275,17 +314,36 @@ function Workspace({ entry }: { entry: Entry }) {
 
       {/* 右：チェック結果 */}
       {/* 3つの領域がそれぞれ個別にスクロールする（どれかを動かしても他は消えない） */}
-      <aside className="flex flex-col gap-3 md:min-h-0">
-        <div className="shrink-0 overflow-y-auto overscroll-contain rounded-lg md:max-h-[40%]">
-          <ResultSummary job={job} fileName={entry.fileName} onSelectPage={goTo} />
-        </div>
-        {page && (
-          <div className="shrink-0 overflow-y-auto overscroll-contain rounded-lg md:max-h-[30%]">
-            <PageDetail page={page} />
+      {mode === "register" && job.registeredDocumentId === null ? (
+        <aside className="overflow-y-auto overscroll-contain rounded-lg md:min-h-0">
+          <RegisterPanel
+            job={job}
+            ctx={registerContext}
+            onBack={() => setMode("result")}
+            onRegistered={(id) => {
+              onRegistered(id);
+              setMode("result");
+            }}
+          />
+        </aside>
+      ) : (
+        <aside className="flex flex-col gap-3 md:min-h-0">
+          <div className="shrink-0 overflow-y-auto overscroll-contain rounded-lg md:max-h-[40%]">
+            <ResultSummary
+              job={job}
+              fileName={entry.fileName}
+              onSelectPage={goTo}
+              onRegister={() => setMode("register")}
+            />
           </div>
-        )}
-        <PageList pages={pages} current={page?.page ?? 0} onSelect={goTo} />
-      </aside>
+          {page && (
+            <div className="shrink-0 overflow-y-auto overscroll-contain rounded-lg md:max-h-[30%]">
+              <PageDetail page={page} />
+            </div>
+          )}
+          <PageList pages={pages} current={page?.page ?? 0} onSelect={goTo} />
+        </aside>
+      )}
     </div>
   );
 }
@@ -306,10 +364,12 @@ function ResultSummary({
   job,
   fileName,
   onSelectPage,
+  onRegister,
 }: {
   job: Job;
   fileName: string;
   onSelectPage: (n: number) => void;
+  onRegister: () => void;
 }) {
   const checked = job.pages.filter((p) => p.stage === "done").length;
   const ngPages = job.pages.filter((p) => p.verdict === "ng");
@@ -358,9 +418,45 @@ function ResultSummary({
       )}
       {docWarn.length > 0 && <IssueList issues={docWarn} className="mt-3 text-sm" />}
       {job.status === "done" && job.verdict === "ok" && (
-        <p className="mt-3 text-sm text-emerald-700">問題は見つかりませんでした。念のため全ページを目視で確認してください。</p>
+        <p className="mt-3 text-sm text-emerald-700">
+          問題は見つかりませんでした。念のため全ページを目視で確認してください。
+        </p>
       )}
+      <RegisterCallout job={job} onRegister={onRegister} />
     </section>
+  );
+}
+
+/** チェックが終わり再スキャンが不要なら、登録の申請へ進めるようにする */
+function RegisterCallout({ job, onRegister }: { job: Job; onRegister: () => void }) {
+  if (job.status !== "done" || job.verdict === "ng" || job.verdict === "pending") return null;
+  if (job.registeredDocumentId !== null && job.registeredDocumentId > 0) {
+    return (
+      <p className="mt-3 rounded-md bg-sky-50 p-3 text-sm text-sky-900">
+        登録を申請しました（{documentCode(job.registeredDocumentId)}）。確認者が確定すると保存されます。{" "}
+        <Link href={`/documents/${job.registeredDocumentId}`} className="font-semibold underline">
+          申請した文書を見る
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <div className="mt-3 flex items-center gap-3 border-t border-neutral-200 pt-3">
+      <button
+        type="button"
+        onClick={onRegister}
+        className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-700"
+      >
+        この書類の登録を申請する
+      </button>
+      <span className="text-xs text-neutral-500">
+        {job.extraction.status === "running" || job.extraction.status === "waiting"
+          ? "AI が登録項目を読み取り中…"
+          : job.extraction.status === "done"
+            ? "AI が登録項目を読み取りました"
+            : ""}
+      </span>
+    </div>
   );
 }
 
@@ -422,11 +518,7 @@ function PageList({
               <span className="w-12 shrink-0 tabular-nums">{p.page} 枚目</span>
               <Badge verdict={p.verdict} />
               <span className="truncate text-xs text-neutral-600">
-                {p.issues.length === 0
-                  ? p.stage === "done"
-                    ? "問題なし"
-                    : ""
-                  : `${p.issues.length} 件の指摘`}
+                {p.issues.length === 0 ? (p.stage === "done" ? "問題なし" : "") : `${p.issues.length} 件の指摘`}
               </span>
             </button>
           </li>
