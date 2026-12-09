@@ -1,36 +1,145 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# そのスキャンは正しい？
 
-## Getting Started
+紙の重要書類（契約書など）をスキャンした PDF の品質を、**ローカル AI だけで**ページごとにチェックし、再スキャンが必要な箇所を人に知らせる Web アプリのデモです。
 
-First, run the development server:
+スキャン作業（人）とチェック作業（AI）を分け、チェック漏れと確認の手間を減らすことを目的にしています。書類は機微な情報を含むため、**PDF や画像を外部のサービスへ送信しない**構成にしています。
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## できること
+
+- PDF をドラッグ＆ドロップすると、ページごとにチェックし、結果を順次表示します（画像解析の NG は投入から 1 秒以内に表示）
+- 判定は「OK」「要確認」「再スキャン」の 3 段階。AI が迷うものは「要確認」として人に回します
+- 確認画面は左右分割で、左に拡大したページ、右にチェック結果を表示します
+  - 指摘箇所（文字の切れ・写り込み・原稿台の写り込み）をページ上に番号付きの枠で表示します
+  - 拡大・縮小（Ctrl / ⌘ ＋ホイール、ピンチ、`+` `-`）、ドラッグや矢印キーでの移動、幅に合わせる（`0`）、全体表示（`1`）に対応します
+
+### チェック項目
+
+| 項目 | 方法 | 判定 |
+|---|---|---|
+| 解像度不足（既定 200dpi 未満） | PDF 内の画像の解像度 | 再スキャン |
+| 暗すぎる | 画像解析 | 再スキャン |
+| ピンボケ | 画像解析（文字の輪郭の鋭さ） | 再スキャン / 要確認 |
+| 傾き | 画像解析（行の投影） | 再スキャン（3 度以上）/ 要確認 |
+| 天地逆 | 画像解析（行頭と行末の揃い方） | 再スキャン |
+| 90 度回転・縦書き | 画像解析 | 要確認 |
+| 原稿の位置ずれ（原稿台の黒い帯） | 画像解析 | 再スキャン |
+| 端での文字の切れ | 画像解析 | 要確認（位置ずれと同時なら再スキャン） |
+| 白紙ページ | 画像解析 | 要確認 |
+| 指・付箋などの写り込み | 画像解析（ページ端に接する色の塊）＋ローカル VLM | 要確認（両方が検出すると再スキャン） |
+| ページの不足・抜け・重複・順序違い | ローカル VLM がページ番号を読み取り、コードで突き合わせ | 再スキャン |
+
+ページ数のチェックでは、「1 / 4」のような総ページ数の表記と PDF のページ数を比べるため、1 ページしかスキャンしていない場合も検出できます。
+
+## 仕組み
+
+```
+PDF ─▶ poppler（pdfinfo / pdfimages / pdftoppm）でページを画像化
+        │
+        ├─▶ ① 画像解析（sharp、VLM を使わない）… 1 ページ約 0.1 秒、NG はすぐ表示
+        │
+        ├─▶ ② ローカル VLM（llama.cpp の llama-server）… 写り込みの確認とページ番号の読み取り
+        │      ※ 小さいモデルは広い質問に弱いため、答えの決まる狭い質問だけを JSON スキーマで聞く
+        │
+        └─▶ ③ ページ番号の突き合わせ（コード）… 不足・抜け・重複・順序違い
+                                    │
+                       Server-Sent Events で画面へ順次配信
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- 向きや傾きなどの判定は、VLM より安定する画像解析で行っています（検証では、VLM は天地逆を見逃しました）
+- VLM の呼び出し先はローカルのアドレス（`127.0.0.1` / `localhost` / `::1`）に限定しています
+- アップロードされた PDF はチェック後に削除し、ページ画像は保持期限（既定 24 時間）を過ぎると削除します
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 必要なもの
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- macOS（Apple Silicon で動作確認）
+- Node.js 22 以上（24 で動作確認）
+- [poppler](https://poppler.freedesktop.org/)（`pdfinfo` / `pdfimages` / `pdftoppm`）
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) の `llama-server` と、画像入力に対応した VLM
+  - 動作確認は Qwen3-VL 8B Instruct（Q4_K_M）と、その mmproj ファイルで行いました
 
-## Learn More
+```bash
+brew install poppler llama.cpp
+```
 
-To learn more about Next.js, take a look at the following resources:
+## セットアップ
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. VLM を llama-server で起動します（画像入力のため `--mmproj` が必要です）。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   ```bash
+   llama-server \
+     -m /path/to/Qwen3VL-8B-Instruct-Q4_K_M.gguf \
+     --mmproj /path/to/mmproj-Qwen3VL-8B-Instruct-F16.gguf \
+     --host 127.0.0.1 --port 8084 -ngl 999 -c 16384
+   ```
 
-## Deploy on Vercel
+2. 依存パッケージを入れて、開発サーバを起動します。
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+3. ブラウザで http://127.0.0.1:3000 を開き、PDF をドロップします。
+
+開発サーバは `127.0.0.1` だけで待ち受け、Next.js のテレメトリは無効にしています。
+
+### 環境変数
+
+| 変数 | 既定値 | 内容 |
+|---|---|---|
+| `VLM_BASE_URL` | `http://127.0.0.1:8084` | llama-server の URL（ローカルのアドレスのみ指定可） |
+| `VLM_CONCURRENCY` | `1` | VLM への同時リクエスト数 |
+| `VLM_TIMEOUT_MS` | `60000` | VLM 1 回あたりのタイムアウト |
+| `SCAN_MIN_PPI` | `200` | 解像度の下限（dpi） |
+| `JOB_RETENTION_HOURS` | `24` | ページ画像を保持する時間 |
+
+## ダミー書類で試す
+
+実在の書類を使わずに動作を確認できるよう、失敗パターンを仕込んだダミーの「契約書」PDF を生成できます。
+
+```bash
+npm run samples   # samples/ に 14 件の PDF を出力
+```
+
+| ファイル | 内容 | 期待する判定 |
+|---|---|---|
+| `01-ok.pdf` | 正常 | OK |
+| `02-skewed-p2.pdf` | 2 枚目が 4 度傾き | 再スキャン |
+| `03-upside-down-p3.pdf` | 3 枚目が天地逆 | 再スキャン |
+| `04-blank-p3.pdf` | 白紙ページが混入 | 要確認 |
+| `05-cutoff-p2.pdf` | 原稿の位置ずれで右端が欠け | 再スキャン |
+| `06-blurry-p3.pdf` | ピンボケ | 再スキャン |
+| `07-dark-p1.pdf` | 暗すぎる | 再スキャン |
+| `08-missing-page3.pdf` | 3 ページ目が抜けている | 再スキャン |
+| `09-finger-p2.pdf` | 指の写り込み | 要確認 |
+| `10-low-res.pdf` | 60dpi | 再スキャン |
+| `11-page-order-swapped.pdf` | 2・3 ページ目が入れ替わり | 再スキャン |
+| `12-first-page-only.pdf` | 全 4 ページ中 1 ページ目のみ | 再スキャン |
+| `13-ok-color-form.pdf` | 色帯が印刷された正常な書類 | OK |
+| `14-ok-edge-shadow.pdf` | 右端に紙の影が出た正常な書類 | OK |
+
+## 注意事項
+
+- **デモです。** 判定の閾値はダミー書類で調整しています。実際の書類で使う場合は、ローカル環境で閾値を検証・調整してください
+- **AI の判定は補助です。** 「OK」でも最終確認は人が行ってください
+- ジョブはメモリ上で管理しているため、サーバを再起動すると一覧は消えます（ページ画像は `data/jobs/` に保持期限まで残ります）
+- 解像度の基準（200dpi）は電子帳簿保存法のスキャナ保存要件に合わせた既定値です。適用される要件は書類の種類によって異なるため、法務・経理の担当者に確認してください
+- 開発に AI アシスタントなどの外部サービスを使う場合、実在の書類やその画面を入力しないでください
+
+## 開発
+
+```bash
+npm run typecheck   # 型チェック
+npm run lint        # ESLint
+```
+
+主なファイル:
+
+- `lib/scan/` … チェック処理（画像解析・VLM 呼び出し・ページ番号の突き合わせ・ジョブ管理）
+- `app/api/jobs/` … アップロード、進捗配信（SSE）、ページ画像の API
+- `app/scan-checker.tsx` / `app/page-viewer.tsx` / `app/page-image.tsx` … 確認画面
+- `scripts/make-samples.mjs` … ダミー書類の生成
+
+## ライセンス
+
+[MIT](./LICENSE)
