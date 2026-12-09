@@ -197,6 +197,25 @@ brew install poppler llama.cpp
 | `SESSION_HOURS` | `12` | ログインの有効時間 |
 | `DEFAULT_RETENTION_YEARS` | `10` | 保存期限の初期値（取引年月日からの年数。「設定」で変更可） |
 | `ENTRY_DEADLINE_BUSINESS_DAYS` | `7` | 受領から申請までの期限の目安（営業日。「設定」で変更可） |
+| `OIDC_ISSUER` | なし | BoX3 でのログインに使う発行者 URL（BoX3 の `OIDC_ISSUER` と同じ値） |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | なし | BoX3 の「OIDC クライアント」で発行した値。`OIDC_ISSUER` と 3 つそろったときだけ「BoX3 でログイン」を出す |
+| `APP_BASE_URL` | `http://127.0.0.1:3000` | このアプリの公開 URL。BoX3 からの戻り先 `{APP_BASE_URL}/api/auth/oidc/callback` を作る |
+| `OIDC_PROVIDER_NAME` | `BoX3` | ログインボタンに出す名前 |
+
+### BoX3 でのログイン（シングルサインオン）
+
+社内の BoX3（OpenLDAP・パスキー）のアカウントでログインできます。ID とパスワードでのログインも、初期管理者や障害時の予備としてそのまま使えます。
+
+- **本人の確認は BoX3、権限はこのアプリ**で行います。BoX3 のロールから役割は決めず、利用者も自動では作りません
+- システム管理者が利用者を登録するとき、**BoX3 に登録されているメールアドレス**を入れておきます。初めて BoX3 でログインしたときにメールアドレスで照合して結び付け（「BoX3 連携済み」）、以降は BoX3 の利用者 ID で判定します
+- メールアドレスを変えると結び付けは外れ、次の BoX3 ログインで照合し直します。無効にした利用者は BoX3 からもログインできません
+- BoX3 でログインした人には、このアプリの初期パスワードの変更を求めません
+
+設定の手順:
+
+1. BoX3 の `/admin/oidc/clients` でクライアントを作り、リダイレクト URI に `{APP_BASE_URL}/api/auth/oidc/callback` を**完全一致で**登録する（スコープは `openid profile email`）
+2. 表示された client_id と client_secret（**作成時の一度しか表示されない**）を `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` に、`OIDC_ISSUER` と `APP_BASE_URL` も設定して起動し直す
+3. BoX3 を HTTPS で公開していて社内の CA を使っている場合は、`NODE_EXTRA_CA_CERTS` でその CA 証明書を Node.js に読ませる
 
 ## ダミー書類で試す
 
