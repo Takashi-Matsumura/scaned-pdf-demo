@@ -6,7 +6,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const MIGRATIONS: string[] = [
+type Migration = string | { sql: string; foreignKeysOff: true };
+
+const MIGRATIONS: Migration[] = [
   // 1: 初期スキーマ
   `
   CREATE TABLE departments (
@@ -116,6 +118,134 @@ const MIGRATIONS: string[] = [
   CREATE TRIGGER document_versions_no_delete BEFORE DELETE ON document_versions
     BEGIN SELECT RAISE(ABORT, 'document_versions is append-only'); END;
   `,
+  // 2: 文書のライフサイクル（訂正・削除・廃棄）、設定、関連文書、本文の検索
+  {
+    foreignKeysOff: true,
+    sql: `
+  CREATE TABLE documents_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'registered', 'rejected', 'deleted', 'disposed')),
+    department_id INTEGER NOT NULL REFERENCES departments(id),
+    doc_type TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    txn_date TEXT NOT NULL,
+    counterparty TEXT NOT NULL,
+    amount INTEGER,
+    received_date TEXT NOT NULL,
+    contract_start TEXT,
+    contract_end TEXT,
+    auto_renewal TEXT NOT NULL DEFAULT 'unknown',
+    voucher_no TEXT NOT NULL DEFAULT '',
+    confidentiality TEXT NOT NULL,
+    retention_until TEXT NOT NULL,
+    paper_disposition TEXT NOT NULL,
+    paper_location TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    original_file_name TEXT NOT NULL,
+    page_count INTEGER NOT NULL,
+    min_ppi INTEGER,
+    quality_verdict TEXT NOT NULL,
+    quality_note TEXT NOT NULL DEFAULT '',
+    late_entry INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    staging_path TEXT,
+    storage_root TEXT,
+    stored_path TEXT,
+    current_version INTEGER NOT NULL DEFAULT 0,
+    registered_by INTEGER NOT NULL REFERENCES users(id),
+    registered_at TEXT NOT NULL,
+    confirmed_by INTEGER REFERENCES users(id),
+    confirmed_at TEXT,
+    rejected_by INTEGER REFERENCES users(id),
+    rejected_at TEXT,
+    rejected_reason TEXT,
+    paper_disposed_by INTEGER REFERENCES users(id),
+    paper_disposed_at TEXT,
+    deleted_by INTEGER REFERENCES users(id),
+    deleted_at TEXT,
+    deleted_reason TEXT,
+    disposal_requested_by INTEGER REFERENCES users(id),
+    disposal_requested_at TEXT,
+    disposal_reason TEXT,
+    disposed_by INTEGER REFERENCES users(id),
+    disposed_at TEXT,
+    text_status TEXT NOT NULL DEFAULT 'none' CHECK (text_status IN ('none', 'queued', 'running', 'done', 'error')),
+    text_pages_done INTEGER NOT NULL DEFAULT 0,
+    text_error TEXT,
+    updated_at TEXT NOT NULL
+  );
+  INSERT INTO documents_new (
+    id, status, department_id, doc_type, title, txn_date, counterparty, amount, received_date, contract_start,
+    contract_end, auto_renewal, voucher_no, confidentiality, retention_until, paper_disposition, paper_location, notes,
+    original_file_name, page_count, min_ppi, quality_verdict, quality_note, late_entry, sha256, size_bytes, staging_path,
+    stored_path, current_version, registered_by, registered_at, confirmed_by, confirmed_at, rejected_by, rejected_at,
+    rejected_reason, text_status, updated_at)
+  SELECT
+    id, status, department_id, doc_type, title, txn_date, counterparty, amount, received_date, contract_start,
+    contract_end, auto_renewal, voucher_no, confidentiality, retention_until, paper_disposition, paper_location, notes,
+    original_file_name, page_count, min_ppi, quality_verdict, quality_note, late_entry, sha256, size_bytes, staging_path,
+    stored_path, CASE WHEN status = 'registered' THEN 1 ELSE 0 END, registered_by, registered_at, confirmed_by,
+    confirmed_at, rejected_by, rejected_at, rejected_reason,
+    CASE WHEN status = 'registered' THEN 'queued' ELSE 'none' END, updated_at
+  FROM documents;
+  DROP TRIGGER documents_no_delete;
+  DROP TABLE documents;
+  ALTER TABLE documents_new RENAME TO documents;
+  CREATE INDEX documents_search ON documents(department_id, status, txn_date);
+  CREATE INDEX documents_counterparty ON documents(counterparty);
+  CREATE INDEX documents_amount ON documents(amount);
+  CREATE INDEX documents_retention ON documents(status, retention_until);
+  CREATE TRIGGER documents_no_delete BEFORE DELETE ON documents
+    BEGIN SELECT RAISE(ABORT, 'documents cannot be deleted'); END;
+
+  -- 版ごとのメタデータ（訂正の前後を比べるため）
+  DROP TRIGGER document_versions_no_update;
+  ALTER TABLE document_versions ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE document_versions ADD COLUMN storage_root TEXT;
+  CREATE TRIGGER document_versions_no_update BEFORE UPDATE ON document_versions
+    BEGIN SELECT RAISE(ABORT, 'document_versions is append-only'); END;
+
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_by INTEGER REFERENCES users(id),
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE document_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_id INTEGER NOT NULL REFERENCES documents(id),
+    to_id INTEGER NOT NULL REFERENCES documents(id),
+    relation TEXT NOT NULL,
+    created_by INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    removed_by INTEGER REFERENCES users(id),
+    removed_at TEXT
+  );
+  CREATE INDEX document_links_from ON document_links(from_id);
+  CREATE INDEX document_links_to ON document_links(to_id);
+
+  -- 本文（ページごと）と、その全文検索用の索引（3文字単位で日本語の部分一致に対応）
+  CREATE TABLE document_pages (
+    document_id INTEGER NOT NULL REFERENCES documents(id),
+    page INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (document_id, page)
+  );
+  CREATE VIRTUAL TABLE page_fts USING fts5(text, document_id UNINDEXED, page UNINDEXED, tokenize = 'trigram');
+
+  -- 意味検索用の断片とベクトル
+  CREATE TABLE chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES documents(id),
+    page INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    embedding BLOB NOT NULL
+  );
+  CREATE INDEX chunks_document ON chunks(document_id);
+  `,
+  },
 ];
 
 export function openDatabase(dbPath: string): DatabaseSync {
@@ -129,14 +259,25 @@ export function openDatabase(dbPath: string): DatabaseSync {
 function migrate(db: DatabaseSync) {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
   for (let v = row.user_version; v < MIGRATIONS.length; v++) {
+    const m = MIGRATIONS[v];
+    const sql = typeof m === "string" ? m : m.sql;
+    // 表の作り直しを伴う変更は、外部キーの検査を止めて行う（トランザクションの外でしか切り替えられない）
+    const fkOff = typeof m !== "string" && m.foreignKeysOff;
+    if (fkOff) db.exec("PRAGMA foreign_keys = OFF");
     db.exec("BEGIN");
     try {
-      db.exec(MIGRATIONS[v]);
+      db.exec(sql);
+      if (fkOff) {
+        const broken = db.prepare("PRAGMA foreign_key_check").all();
+        if (broken.length > 0) throw new Error(`migration ${v + 1}: foreign key check failed`);
+      }
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
       throw e;
+    } finally {
+      if (fkOff) db.exec("PRAGMA foreign_keys = ON");
     }
   }
 }

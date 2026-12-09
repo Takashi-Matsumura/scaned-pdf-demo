@@ -22,7 +22,8 @@ export type Confidentiality = (typeof CONFIDENTIALITY)[number];
 export const AUTO_RENEWAL = { unknown: "不明", yes: "あり", no: "なし" } as const;
 export type AutoRenewal = keyof typeof AUTO_RENEWAL;
 
-export const PAPER_DISPOSITION = ["保管", "廃棄予定", "未定"] as const;
+/** 紙の原本は、スキャンした部門が確定後に廃棄する（「廃棄予定」が既定） */
+export const PAPER_DISPOSITION = ["廃棄予定", "保管", "未定"] as const;
 export type PaperDisposition = (typeof PAPER_DISPOSITION)[number];
 
 export type DocumentMetadata = {

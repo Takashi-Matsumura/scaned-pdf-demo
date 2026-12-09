@@ -36,7 +36,7 @@ export const EMPTY_VALUES: FormValues = {
   voucherNo: "",
   confidentiality: "社外秘",
   retentionUntil: "",
-  paperDisposition: "保管",
+  paperDisposition: "廃棄予定",
   paperLocation: "",
   notes: "",
 };

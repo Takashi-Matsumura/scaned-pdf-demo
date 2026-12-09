@@ -8,7 +8,7 @@ import { inputClass, subButtonClass } from "../../form-ui";
 
 type Department = { id: number; code: string; name: string };
 
-function valuesFromDoc(doc: DocumentRow): FormValues {
+export function valuesFromDoc(doc: DocumentRow): FormValues {
   return {
     departmentId: String(doc.department_id),
     docType: doc.doc_type,

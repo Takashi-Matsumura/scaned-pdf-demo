@@ -4,10 +4,10 @@ import { ROLE_DESCRIPTION, ROLE_LABEL, ROLES } from "@/lib/auth/roles";
 import { listUsers } from "@/lib/auth/admin";
 import { db, verifyAuditChain } from "@/lib/db";
 import { listDepartments } from "@/lib/docs/repository";
-import { DOCUMENT_ROOT } from "@/lib/server/config";
+import { getSettings } from "@/lib/settings";
 import AppHeader from "../app-header";
 import { Loading } from "../form-ui";
-import { DepartmentForm, UserForm, UserRowControls } from "./admin-forms";
+import { DepartmentForm, SettingsForm, UserForm, UserRowControls } from "./admin-forms";
 
 export default function AdminPage() {
   return (
@@ -33,6 +33,18 @@ const ACTION_LABEL: Record<string, string> = {
   document_rejected: "差し戻し",
   document_viewed: "PDF を閲覧",
   index_exported: "索引簿を出力",
+  settings_updated: "設定を変更",
+  document_corrected: "メタデータを訂正",
+  document_deleted: "削除",
+  document_restored: "削除を取り消し",
+  disposal_requested: "廃棄を申請",
+  disposal_cancelled: "廃棄の申請を取り下げ",
+  document_disposed: "廃棄",
+  paper_disposed: "紙の原本を廃棄",
+  link_added: "関連文書をひも付け",
+  link_removed: "関連文書のひも付けを解除",
+  text_indexed: "本文を読み取り",
+  ai_search: "AI 検索",
 };
 
 function jst(iso: string): string {
@@ -47,6 +59,7 @@ async function Content() {
   const departments = listDepartments();
   const users = listUsers();
   const chain = verifyAuditChain();
+  const settings = getSettings();
   const recent = db()
     .prepare(
       `SELECT a.id, a.at, a.action, a.document_id, u.name AS user_name
@@ -58,10 +71,15 @@ async function Content() {
     <>
       <AppHeader user={user} current="admin" />
       <div className="grid gap-4 xl:grid-cols-2">
+        <section className="rounded-lg border border-neutral-300 bg-white p-4 xl:col-span-2">
+          <h2 className="font-bold">設定</h2>
+          <SettingsForm initial={settings} />
+        </section>
+
         <section className="rounded-lg border border-neutral-300 bg-white p-4">
           <h2 className="font-bold">部門</h2>
           <p className="mt-1 text-xs text-neutral-500">
-            部門コードは保存先のフォルダ名になります（{DOCUMENT_ROOT}/部門コード/年/）。作成後は変更できません。
+            部門コードは保存先のフォルダ名になります（{settings.documentRoot}/部門コード/年/）。作成後は変更できません。
           </p>
           <table className="mt-3 w-full text-sm">
             <thead className="text-left text-xs text-neutral-500">
