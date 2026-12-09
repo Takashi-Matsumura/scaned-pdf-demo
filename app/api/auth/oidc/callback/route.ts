@@ -43,9 +43,19 @@ export async function GET(request: Request) {
   if (!user && identity.email && identity.emailVerified) {
     const candidate = d.prepare("SELECT id, active, oidc_sub FROM users WHERE email = ?").get(identity.email) as LinkedUser | undefined;
     if (candidate && candidate.oidc_sub === null) {
-      d.prepare("UPDATE users SET oidc_sub = ?, updated_at = ? WHERE id = ? AND oidc_sub IS NULL").run(identity.sub, nowIso(), candidate.id);
-      audit("oidc_linked", candidate.id, null, { email: identity.email });
-      user = { ...candidate, oidc_sub: identity.sub };
+      // 無効な利用者は結び付けない（下で拒否する）
+      if (candidate.active !== 1) {
+        user = candidate;
+      } else {
+        const r = d
+          .prepare("UPDATE users SET oidc_sub = ?, updated_at = ? WHERE id = ? AND oidc_sub IS NULL AND active = 1")
+          .run(identity.sub, nowIso(), candidate.id);
+        // 同時に別の BoX3 アカウントが結び付けた・無効にされたときは結び付けられていないので、ログインさせない
+        if (Number(r.changes) === 1) {
+          audit("oidc_linked", candidate.id, null, { email: identity.email });
+          user = { ...candidate, oidc_sub: identity.sub };
+        }
+      }
     }
   }
   if (!user) {
