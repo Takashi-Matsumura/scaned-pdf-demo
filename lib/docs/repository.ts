@@ -5,19 +5,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { audit, db, nowIso, transaction } from "@/lib/db";
 import { ALL_DEPARTMENT_ROLES, CONFIRM_ROLES, type CurrentUser } from "@/lib/auth/roles";
-import { DOCUMENT_ROOT, ENTRY_DEADLINE_BUSINESS_DAYS, STAGING_DIR } from "@/lib/server/config";
-import {
-  buildFileName,
-  businessDaysBetween,
-  documentCode,
-  todayJst,
-  type DocumentMetadata,
-} from "./metadata";
+import { DOCUMENT_ROOT, STAGING_DIR } from "@/lib/server/config";
+import { getSettings } from "@/lib/settings";
+import { buildFileName, businessDaysBetween, documentCode, todayJst, type DocumentMetadata } from "./metadata";
 
 export type Department = { id: number; code: string; name: string };
 
 // node:sqlite の行はプロトタイプのないオブジェクトなので、クライアントに渡せる普通のオブジェクトにする
-function plain<T>(row: unknown): T {
+export function plain<T>(row: unknown): T {
   return { ...(row as object) } as T;
 }
 
@@ -30,13 +25,18 @@ export function getDepartment(id: number): Department | undefined {
   return row ? plain<Department>(row) : undefined;
 }
 
-export type DocumentStatus = "pending" | "registered" | "rejected";
+export type DocumentStatus = "pending" | "registered" | "rejected" | "deleted" | "disposed";
 
 export const STATUS_LABEL: Record<DocumentStatus, string> = {
   pending: "確認待ち",
   registered: "登録済み",
   rejected: "差し戻し",
+  deleted: "削除済み",
+  disposed: "廃棄済み",
 };
+
+/** 確定して管理下に入った文書（全部門から閲覧できる） */
+export const MANAGED_STATUSES: DocumentStatus[] = ["registered", "deleted", "disposed"];
 
 export type DocumentRow = {
   id: number;
@@ -68,7 +68,9 @@ export type DocumentRow = {
   sha256: string;
   size_bytes: number;
   staging_path: string | null;
+  storage_root: string | null;
   stored_path: string | null;
+  current_version: number;
   registered_by: number;
   registered_by_name: string;
   registered_at: string;
@@ -78,24 +80,62 @@ export type DocumentRow = {
   rejected_by_name: string | null;
   rejected_at: string | null;
   rejected_reason: string | null;
+  paper_disposed_by_name: string | null;
+  paper_disposed_at: string | null;
+  deleted_by_name: string | null;
+  deleted_at: string | null;
+  deleted_reason: string | null;
+  disposal_requested_by: number | null;
+  disposal_requested_by_name: string | null;
+  disposal_requested_at: string | null;
+  disposal_reason: string | null;
+  disposed_by_name: string | null;
+  disposed_at: string | null;
+  text_status: "none" | "queued" | "running" | "done" | "error";
+  text_pages_done: number;
+  text_error: string | null;
 };
 
 const SELECT_DOCUMENT = `
   SELECT doc.*, dep.code AS department_code, dep.name AS department_name,
-         ru.name AS registered_by_name, cu.name AS confirmed_by_name, xu.name AS rejected_by_name
+         ru.name AS registered_by_name, cu.name AS confirmed_by_name, xu.name AS rejected_by_name,
+         pu.name AS paper_disposed_by_name, du.name AS deleted_by_name,
+         qu.name AS disposal_requested_by_name, wu.name AS disposed_by_name
     FROM documents doc
     JOIN departments dep ON dep.id = doc.department_id
     JOIN users ru ON ru.id = doc.registered_by
     LEFT JOIN users cu ON cu.id = doc.confirmed_by
-    LEFT JOIN users xu ON xu.id = doc.rejected_by`;
+    LEFT JOIN users xu ON xu.id = doc.rejected_by
+    LEFT JOIN users pu ON pu.id = doc.paper_disposed_by
+    LEFT JOIN users du ON du.id = doc.deleted_by
+    LEFT JOIN users qu ON qu.id = doc.disposal_requested_by
+    LEFT JOIN users wu ON wu.id = doc.disposed_by`;
 
 export function getDocument(id: number): DocumentRow | undefined {
   const row = db().prepare(`${SELECT_DOCUMENT} WHERE doc.id = ?`).get(id);
   return row ? plain<DocumentRow>(row) : undefined;
 }
 
-export function canViewDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id">): boolean {
-  return ALL_DEPARTMENT_ROLES.includes(user.role) || doc.department_id === user.departmentId;
+/**
+ * 閲覧できるか。確定して管理下に入った文書は全部門から見られる。
+ * 確認待ち・差し戻しは自部門（と全部門を見られる役割）だけ。
+ */
+export function canViewDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id" | "status">): boolean {
+  return (
+    MANAGED_STATUSES.includes(doc.status) ||
+    ALL_DEPARTMENT_ROLES.includes(user.role) ||
+    doc.department_id === user.departmentId
+  );
+}
+
+/** 文書の訂正・削除・廃棄の申請ができるか（自部門の部門管理者とシステム管理者） */
+export function canManageDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id">): boolean {
+  return user.role === "admin" || (user.role === "dept_admin" && doc.department_id === user.departmentId);
+}
+
+/** 自部門の文書に対する作業（原本の廃棄の記録・関連文書のひも付け）ができるか */
+export function canWorkOnDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id">): boolean {
+  return user.role === "admin" || (user.role !== "viewer" && doc.department_id === user.departmentId);
 }
 
 /** 確定・差し戻しできるか。登録を申請した本人は確定できない（二人の目で確かめる） */
@@ -107,7 +147,7 @@ export function confirmBlocker(user: CurrentUser, doc: DocumentRow): string | nu
   return null;
 }
 
-async function sha256File(file: string): Promise<{ sha256: string; size: number }> {
+export async function sha256File(file: string): Promise<{ sha256: string; size: number }> {
   const hash = createHash("sha256");
   let size = 0;
   for await (const chunk of createReadStream(file)) {
@@ -118,19 +158,26 @@ async function sha256File(file: string): Promise<{ sha256: string; size: number 
 }
 
 /** 保存先のフォルダの外を指していないことを確かめて絶対パスにする */
-function resolveInside(root: string, rel: string): string {
+export function resolveInside(root: string, rel: string): string {
   const abs = path.resolve(root, rel);
   if (abs !== root && !abs.startsWith(root + path.sep)) throw new Error("保存先のパスが不正です");
   return abs;
 }
 
-export function documentFilePath(doc: Pick<DocumentRow, "status" | "staging_path" | "stored_path">): string | null {
-  if (doc.status === "registered" && doc.stored_path) return resolveInside(DOCUMENT_ROOT, doc.stored_path);
+/** 文書の保存先のルート。設定で保存先を変える前に確定した文書は、確定時のルートに残る */
+export function storageRootOf(doc: Pick<DocumentRow, "storage_root">): string {
+  return doc.storage_root ?? DOCUMENT_ROOT;
+}
+
+export function documentFilePath(doc: Pick<DocumentRow, "status" | "staging_path" | "stored_path" | "storage_root">): string | null {
+  if ((doc.status === "registered" || doc.status === "deleted") && doc.stored_path) {
+    return resolveInside(storageRootOf(doc), doc.stored_path);
+  }
   if (doc.status === "pending" && doc.staging_path) return resolveInside(STAGING_DIR, doc.staging_path);
   return null;
 }
 
-function metadataColumns(m: DocumentMetadata) {
+export function metadataColumns(m: DocumentMetadata) {
   return {
     department_id: m.departmentId,
     doc_type: m.docType,
@@ -149,6 +196,63 @@ function metadataColumns(m: DocumentMetadata) {
     paper_location: m.paperLocation,
     notes: m.notes,
   };
+}
+
+/** 文書の行からメタデータを組み立てる */
+export function metadataOf(doc: DocumentRow): DocumentMetadata {
+  return {
+    departmentId: doc.department_id,
+    docType: doc.doc_type as DocumentMetadata["docType"],
+    title: doc.title,
+    txnDate: doc.txn_date,
+    counterparty: doc.counterparty,
+    amount: doc.amount,
+    receivedDate: doc.received_date,
+    contractStart: doc.contract_start,
+    contractEnd: doc.contract_end,
+    autoRenewal: doc.auto_renewal as DocumentMetadata["autoRenewal"],
+    voucherNo: doc.voucher_no,
+    confidentiality: doc.confidentiality as DocumentMetadata["confidentiality"],
+    retentionUntil: doc.retention_until,
+    paperDisposition: doc.paper_disposition as DocumentMetadata["paperDisposition"],
+    paperLocation: doc.paper_location,
+    notes: doc.notes,
+  };
+}
+
+/** 確定時に書き出すメタデータの写し（.json） */
+export function sidecarJson(
+  id: number,
+  fileName: string,
+  version: number,
+  dept: Department,
+  m: DocumentMetadata,
+  doc: DocumentRow,
+  extra: Record<string, unknown>,
+): string {
+  return JSON.stringify(
+    {
+      documentId: documentCode(id),
+      fileName,
+      sha256: doc.sha256,
+      sizeBytes: doc.size_bytes,
+      version,
+      department: { code: dept.code, name: dept.name },
+      metadata: m,
+      registration: {
+        registeredBy: doc.registered_by_name,
+        registeredAt: doc.registered_at,
+        originalFileName: doc.original_file_name,
+        pageCount: doc.page_count,
+        minPpi: doc.min_ppi,
+        qualityVerdict: doc.quality_verdict,
+        lateEntry: doc.late_entry === 1,
+      },
+      ...extra,
+    },
+    null,
+    2,
+  );
 }
 
 export type QualitySummary = {
@@ -173,7 +277,7 @@ export async function registerDocument(
   try {
     const { sha256, size } = await sha256File(stagingAbs);
     const now = nowIso();
-    const late = businessDaysBetween(m.receivedDate, todayJst()) > ENTRY_DEADLINE_BUSINESS_DAYS;
+    const late = businessDaysBetween(m.receivedDate, todayJst()) > getSettings().entryDeadlineDays;
     const c = metadataColumns(m);
     return transaction(() => {
       const r = db()
@@ -225,7 +329,7 @@ export async function registerDocument(
 }
 
 /** 変更前と変更後で値が違う項目を挙げる（監査ログ用） */
-function diffMetadata(doc: DocumentRow, m: DocumentMetadata) {
+export function diffMetadata(doc: DocumentRow, m: DocumentMetadata) {
   const after = metadataColumns(m);
   const changes: Record<string, { before: unknown; after: unknown }> = {};
   for (const [k, v] of Object.entries(after)) {
@@ -233,6 +337,12 @@ function diffMetadata(doc: DocumentRow, m: DocumentMetadata) {
     if (before !== v) changes[k] = { before, after: v };
   }
   return changes;
+}
+
+/** 文書の保存先（ルートからの相対パス）。部門コード/取引年/ファイル名 */
+export function relativePathFor(dept: Department, id: number, m: DocumentMetadata): { rel: string; fileName: string } {
+  const fileName = buildFileName(id, m);
+  return { rel: path.join(dept.code, m.txnDate.slice(0, 4), fileName), fileName };
 }
 
 /**
@@ -257,9 +367,9 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
     throw new UserError("確認待ちの PDF が申請時から変わっています。確定を中止しました", 409);
   }
 
-  const fileName = buildFileName(id, m);
-  const rel = path.join(dept.code, m.txnDate.slice(0, 4), fileName);
-  const finalAbs = resolveInside(DOCUMENT_ROOT, rel);
+  const root = getSettings().documentRoot;
+  const { rel, fileName } = relativePathFor(dept, id, m);
+  const finalAbs = resolveInside(root, rel);
   const sidecarAbs = finalAbs.replace(/\.pdf$/, ".json");
   await fs.mkdir(path.dirname(finalAbs), { recursive: true });
   await fs.copyFile(staging, finalAbs, fs.constants.COPYFILE_EXCL);
@@ -270,27 +380,11 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
 
     const now = nowIso();
     const changes = diffMetadata(doc, m);
-    const sidecar = {
-      documentId: documentCode(id),
-      fileName,
-      sha256: doc.sha256,
-      sizeBytes: doc.size_bytes,
-      version: 1,
-      department: { code: dept.code, name: dept.name },
-      metadata: m,
-      registration: {
-        registeredBy: doc.registered_by_name,
-        registeredAt: doc.registered_at,
-        confirmedBy: user.name,
-        confirmedAt: now,
-        originalFileName: doc.original_file_name,
-        pageCount: doc.page_count,
-        minPpi: doc.min_ppi,
-        qualityVerdict: doc.quality_verdict,
-        lateEntry: doc.late_entry === 1,
-      },
-    };
-    await fs.writeFile(sidecarAbs, JSON.stringify(sidecar, null, 2), { flag: "wx", mode: 0o444 });
+    await fs.writeFile(
+      sidecarAbs,
+      sidecarJson(id, fileName, 1, dept, m, doc, { confirmedBy: user.name, confirmedAt: now }),
+      { flag: "wx", mode: 0o444 },
+    );
 
     try {
       transaction(() => {
@@ -300,7 +394,8 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
             `UPDATE documents SET status = 'registered', department_id = ?, doc_type = ?, title = ?, txn_date = ?,
                counterparty = ?, amount = ?, received_date = ?, contract_start = ?, contract_end = ?, auto_renewal = ?,
                voucher_no = ?, confidentiality = ?, retention_until = ?, paper_disposition = ?, paper_location = ?,
-               notes = ?, stored_path = ?, staging_path = NULL, confirmed_by = ?, confirmed_at = ?, updated_at = ?
+               notes = ?, storage_root = ?, stored_path = ?, staging_path = NULL, current_version = 1,
+               confirmed_by = ?, confirmed_at = ?, text_status = 'queued', text_pages_done = 0, updated_at = ?
              WHERE id = ? AND status = 'pending'`,
           )
           .run(
@@ -320,6 +415,7 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
             c.paper_disposition,
             c.paper_location,
             c.notes,
+            root,
             rel,
             user.id,
             now,
@@ -329,10 +425,10 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
         if (r.changes !== 1) throw new UserError("ほかの人が先に処理しました。画面を更新してください", 409);
         db()
           .prepare(
-            "INSERT INTO document_versions (document_id, version, stored_path, sha256, size_bytes, created_by, created_at, reason) VALUES (?, 1, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO document_versions (document_id, version, stored_path, sha256, size_bytes, created_by, created_at, reason, metadata, storage_root) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
-          .run(id, rel, doc.sha256, doc.size_bytes, user.id, now, "初回登録");
-        audit("document_confirmed", user.id, id, { storedPath: rel, sha256: doc.sha256, changes });
+          .run(id, rel, doc.sha256, doc.size_bytes, user.id, now, "初回登録", JSON.stringify(m), root);
+        audit("document_confirmed", user.id, id, { storedPath: rel, storageRoot: root, sha256: doc.sha256, changes });
       });
     } catch (e) {
       await fs.rm(sidecarAbs, { force: true });
@@ -388,8 +484,12 @@ export type SearchFilters = {
   counterparty?: string;
   departmentId?: number;
   docType?: string;
-  status?: DocumentStatus | "all";
+  status?: DocumentStatus | "all" | "disposal_requested";
   q?: string;
+  /** expired: 保存期限を過ぎた / soon: 90 日以内に期限が来る */
+  retention?: "expired" | "soon";
+  /** pending: 原本の廃棄がまだ */
+  paper?: "pending";
 };
 
 function likeEscape(s: string): string {
@@ -400,13 +500,17 @@ export function searchDocuments(user: CurrentUser, f: SearchFilters, limit = 500
   const where: string[] = [];
   const params: Array<string | number> = [];
   if (!ALL_DEPARTMENT_ROLES.includes(user.role)) {
-    where.push("doc.department_id = ?");
-    params.push(user.departmentId ?? -1);
-  } else if (f.departmentId) {
+    // 確認待ち・差し戻しは自部門のものだけ
+    where.push(`(doc.status IN (${MANAGED_STATUSES.map(() => "?").join(", ")}) OR doc.department_id = ?)`);
+    params.push(...MANAGED_STATUSES, user.departmentId ?? -1);
+  }
+  if (f.departmentId) {
     where.push("doc.department_id = ?");
     params.push(f.departmentId);
   }
-  if (f.status && f.status !== "all") {
+  if (f.status === "disposal_requested") {
+    where.push("doc.disposal_requested_at IS NOT NULL AND doc.status IN ('registered', 'deleted')");
+  } else if (f.status && f.status !== "all") {
     where.push("doc.status = ?");
     params.push(f.status);
   }
@@ -439,23 +543,46 @@ export function searchDocuments(user: CurrentUser, f: SearchFilters, limit = 500
     const like = `%${likeEscape(f.q)}%`;
     params.push(like, like, like);
   }
+  const today = todayJst();
+  if (f.retention === "expired") {
+    where.push("doc.retention_until < ?");
+    params.push(today);
+  } else if (f.retention === "soon") {
+    const d = new Date(Date.parse(`${today}T00:00:00Z`) + 90 * 86400_000).toISOString().slice(0, 10);
+    where.push("doc.retention_until >= ? AND doc.retention_until <= ?");
+    params.push(today, d);
+  }
+  if (f.paper === "pending") {
+    where.push("doc.paper_disposition = '廃棄予定' AND doc.paper_disposed_at IS NULL AND doc.status = 'registered'");
+  }
   const sql = `${SELECT_DOCUMENT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
     ORDER BY doc.txn_date DESC, doc.id DESC LIMIT ${Math.max(1, Math.min(limit, 10000))}`;
   return db()
     .prepare(sql)
-    .all(...params) as DocumentRow[];
+    .all(...params)
+    .map((r) => plain<DocumentRow>(r));
 }
 
-export function countPendingForUser(user: CurrentUser): number {
-  if (!CONFIRM_ROLES.includes(user.role)) return 0;
-  const row = (
+/** 画面上部の件数バッジ用：本人が対応すべき件数 */
+export function countTodosForUser(user: CurrentUser): { confirm: number; disposal: number; paper: number } {
+  const one = (sql: string, ...p: Array<string | number>) => (db().prepare(sql).get(...p) as { n: number }).n;
+  const deptCond = user.role === "admin" ? "1 = 1" : "department_id = ?";
+  const deptParam = user.role === "admin" ? [] : [user.departmentId ?? -1];
+  const confirm = CONFIRM_ROLES.includes(user.role)
+    ? one(`SELECT COUNT(*) AS n FROM documents WHERE status = 'pending' AND registered_by != ? AND ${deptCond}`, user.id, ...deptParam)
+    : 0;
+  const disposal =
     user.role === "admin"
-      ? db().prepare("SELECT COUNT(*) AS n FROM documents WHERE status = 'pending' AND registered_by != ?").get(user.id)
-      : db()
-          .prepare("SELECT COUNT(*) AS n FROM documents WHERE status = 'pending' AND department_id = ? AND registered_by != ?")
-          .get(user.departmentId ?? -1, user.id)
-  ) as { n: number };
-  return row.n;
+      ? one("SELECT COUNT(*) AS n FROM documents WHERE disposal_requested_at IS NOT NULL AND status IN ('registered', 'deleted')")
+      : 0;
+  const paper =
+    user.role === "viewer"
+      ? 0
+      : one(
+          `SELECT COUNT(*) AS n FROM documents WHERE status = 'registered' AND paper_disposition = '廃棄予定' AND paper_disposed_at IS NULL AND ${deptCond}`,
+          ...deptParam,
+        );
+  return { confirm, disposal, paper };
 }
 
 export type HistoryRow = { id: number; at: string; action: string; user_name: string | null; detail: string };
@@ -467,7 +594,8 @@ export function documentHistory(id: number): HistoryRow[] {
          FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
         WHERE a.document_id = ? ORDER BY a.id`,
     )
-    .all(id) as HistoryRow[];
+    .all(id)
+    .map((r) => plain<HistoryRow>(r));
 }
 
 /** 画面に出してよい失敗（入力の誤り・権限など） */

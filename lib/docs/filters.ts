@@ -26,8 +26,10 @@ export function parseFilters(p: RawParams): SearchFilters {
     counterparty: one(p, "counterparty") || undefined,
     departmentId: Number.isInteger(dept) && dept > 0 ? dept : undefined,
     docType: one(p, "type") || undefined,
-    status: status === "pending" || status === "rejected" || status === "all" ? status : "registered",
+    status: (["pending", "rejected", "deleted", "disposed", "disposal_requested", "all"] as const).find((x) => x === status) ?? "registered",
     q: one(p, "q") || undefined,
+    retention: one(p, "retention") === "expired" ? "expired" : one(p, "retention") === "soon" ? "soon" : undefined,
+    paper: one(p, "paper") === "pending" ? "pending" : undefined,
   };
 }
 

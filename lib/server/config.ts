@@ -41,3 +41,14 @@ export const DEFAULT_RETENTION_YEARS = Number(process.env.DEFAULT_RETENTION_YEAR
 
 /** 受領から入力までの期限（営業日）。超えたら警告する */
 export const ENTRY_DEADLINE_BUSINESS_DAYS = Number(process.env.ENTRY_DEADLINE_BUSINESS_DAYS ?? 7);
+
+// ---- 本文の読み取り（OCR）と AI 検索。送り先はすべてローカルの llama-server ----
+
+/** 文字の読み取り（例: GLM-OCR） */
+export const OCR_BASE_URL = process.env.OCR_BASE_URL ?? "http://127.0.0.1:8087";
+/** OCR に送る指示。GLM-OCR は "Text Recognition:" */
+export const OCR_PROMPT = process.env.OCR_PROMPT ?? "Text Recognition:";
+/** 意味検索のためのベクトル化（例: bge-m3） */
+export const EMBEDDING_BASE_URL = process.env.EMBEDDING_BASE_URL ?? "http://127.0.0.1:8086";
+/** 質問への回答を書く言語モデル。未指定なら画像チェック用の VLM を使う */
+export const LLM_BASE_URL = process.env.LLM_BASE_URL ?? process.env.VLM_BASE_URL ?? "http://127.0.0.1:8084";

@@ -42,7 +42,19 @@ export type AuditAction =
   | "document_confirmed"
   | "document_rejected"
   | "document_viewed"
-  | "index_exported";
+  | "index_exported"
+  | "settings_updated"
+  | "document_corrected"
+  | "document_deleted"
+  | "document_restored"
+  | "disposal_requested"
+  | "disposal_cancelled"
+  | "document_disposed"
+  | "paper_disposed"
+  | "link_added"
+  | "link_removed"
+  | "text_indexed"
+  | "ai_search";
 
 const GENESIS = "0".repeat(64);
 

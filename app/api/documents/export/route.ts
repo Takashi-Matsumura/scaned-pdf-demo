@@ -26,12 +26,15 @@ const COLUMNS: Array<[string, (d: ReturnType<typeof searchDocuments>[number]) =>
   ["ページ数", (d) => d.page_count],
   ["最低解像度（dpi）", (d) => d.min_ppi],
   ["期限超過の入力", (d) => (d.late_entry ? "あり" : "")],
+  ["原本の廃棄", (d) => (d.paper_disposed_at ? `廃棄済み（${d.paper_disposed_by_name}）` : "")],
+  ["版", (d) => d.current_version || null],
   ["登録申請者", (d) => d.registered_by_name],
   ["登録申請日時", (d) => d.registered_at],
   ["確認者", (d) => d.confirmed_by_name],
   ["確定日時", (d) => d.confirmed_at],
   ["保存先", (d) => d.stored_path],
   ["SHA-256", (d) => d.sha256],
+  ["削除・廃棄の日時", (d) => d.disposed_at ?? d.deleted_at],
 ];
 
 function cell(v: string | number | null): string {

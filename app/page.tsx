@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requirePageUser } from "@/lib/auth/session";
 import { canUpload } from "@/lib/auth/roles";
 import { listDepartments } from "@/lib/docs/repository";
-import { DEFAULT_RETENTION_YEARS, ENTRY_DEADLINE_BUSINESS_DAYS } from "@/lib/server/config";
+import { getSettings } from "@/lib/settings";
 import AppHeader from "./app-header";
 import { Loading } from "./form-ui";
 import ScanChecker from "./scan-checker";
@@ -22,6 +22,7 @@ async function Content() {
   const user = await requirePageUser();
   if (user.role === "viewer") redirect("/documents");
   const departments = listDepartments();
+  const settings = getSettings();
   return (
     <>
       <AppHeader user={user} current="scan" />
@@ -34,8 +35,8 @@ async function Content() {
             departments,
             userDepartmentId: user.departmentId,
             canChooseDepartment: user.role === "admin",
-            defaultRetentionYears: DEFAULT_RETENTION_YEARS,
-            entryDeadlineDays: ENTRY_DEADLINE_BUSINESS_DAYS,
+            defaultRetentionYears: settings.defaultRetentionYears,
+            entryDeadlineDays: settings.entryDeadlineDays,
           }}
         />
       ) : (

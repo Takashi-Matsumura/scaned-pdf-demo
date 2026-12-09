@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { analyzePage } from "./image-checks";
 import { checkPageWithVlm } from "./vlm";
 import { extractMetadata } from "./extract";
-import { OWN_COMPANY_NAMES } from "@/lib/server/config";
+import { getSettings } from "@/lib/settings";
 import { checkPageSequence } from "./page-numbers";
 import { getImagePpiByPage, getPageCount, getPageSizes, renderPage } from "./pdf";
 import type { Issue, Job, PageResult, Verdict } from "./types";
@@ -304,7 +304,7 @@ async function runJob(job: Job, pdfPath: string) {
           .toBuffer(),
       ),
     );
-    const result = await withVlmSlot(() => extractMetadata(images, OWN_COMPANY_NAMES));
+    const result = await withVlmSlot(() => extractMetadata(images, getSettings().ownCompanyNames));
     job.extraction = { status: "done", result, error: null };
   } catch (e) {
     job.extraction = { status: "error", result: null, error: e instanceof Error ? e.message : String(e) };

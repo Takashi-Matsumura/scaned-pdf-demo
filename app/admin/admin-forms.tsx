@@ -206,3 +206,63 @@ export function UserRowControls({
     </div>
   );
 }
+
+export function SettingsForm({
+  initial,
+}: {
+  initial: { documentRoot: string; defaultRetentionYears: number; entryDeadlineDays: number; ownCompanyNames: string[] };
+}) {
+  const router = useRouter();
+  const [v, setV] = useState({
+    documentRoot: initial.documentRoot,
+    defaultRetentionYears: String(initial.defaultRetentionYears),
+    entryDeadlineDays: String(initial.entryDeadlineDays),
+    ownCompanyNames: initial.ownCompanyNames.join("\n"),
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState<string | null>(null);
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.target.value });
+  return (
+    <form
+      className="mt-3 space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setMessage(null);
+        const r = await send("/api/admin/settings", "PATCH", v);
+        if (!r.ok) {
+          setErrors((r.data.fields as Record<string, string>) ?? {});
+          setMessage(String(r.data.error ?? "失敗しました"));
+        } else {
+          setErrors({});
+          setMessage("保存しました");
+          router.refresh();
+        }
+      }}
+    >
+      <Field
+        label="PDF の保存先（絶対パス）"
+        error={errors.documentRoot}
+        hint="変更後に確定した文書から、新しい保存先に保存します。すでに保存した文書は元の場所に残ります（移動はしません）"
+      >
+        <input value={v.documentRoot} onChange={set("documentRoot")} className={`${inputClass} font-mono`} required />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="保存期限の初期値（取引年月日から何年）" error={errors.defaultRetentionYears}>
+          <input type="number" min={1} max={100} value={v.defaultRetentionYears} onChange={set("defaultRetentionYears")} className={inputClass} required />
+        </Field>
+        <Field label="受領から申請までの期限（営業日）" error={errors.entryDeadlineDays}>
+          <input type="number" min={1} max={365} value={v.entryDeadlineDays} onChange={set("entryDeadlineDays")} className={inputClass} required />
+        </Field>
+      </div>
+      <Field label="自社名（1 行に 1 つ）" hint="AI が書類から「取引先」を読み取るとき、ここにある名前を除きます">
+        <textarea value={v.ownCompanyNames} onChange={set("ownCompanyNames")} rows={2} className={inputClass} />
+      </Field>
+      <div className="flex items-center gap-3">
+        <button type="submit" className={buttonClass}>
+          設定を保存
+        </button>
+        {message && <span className={`text-sm ${Object.keys(errors).length ? "text-red-700" : "text-emerald-700"}`}>{message}</span>}
+      </div>
+    </form>
+  );
+}
