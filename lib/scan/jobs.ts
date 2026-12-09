@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { analyzePage } from "./image-checks";
 import { checkPageWithVlm } from "./vlm";
 import { checkPageSequence } from "./page-numbers";
-import { getImagePpiByPage, getPageCount, renderPage } from "./pdf";
+import { getImagePpiByPage, getPageCount, getPageSizes, renderPage } from "./pdf";
 import type { Issue, Job, PageResult, Verdict } from "./types";
 
 // デモ用：ジョブはメモリに、ページ画像はローカルディスク（data/jobs）に置く。
@@ -15,6 +15,11 @@ import type { Issue, Job, PageResult, Verdict } from "./types";
 export const MAX_PAGES = 200;
 /** 表示用の解像度（拡大しても読めるように高め） */
 const DISPLAY_DPI = 200;
+/** 巨大なページでメモリを使い切らないよう、画像化したときの長辺の上限を決める */
+const MAX_LONG_SIDE_PX = 4000;
+const MAX_PIXELS = 4000 * 4000;
+/** PDF の仕様上の上限（200 インチ）を超える寸法は不正とみなす */
+const MAX_PAGE_PT = 14400;
 /** 解析・VLM 用は表示用を縮小して作る（閾値は 100dpi 相当で調整している） */
 const ANALYSIS_SCALE = 0.5;
 const VLM_CONCURRENCY = Math.max(1, Number(process.env.VLM_CONCURRENCY ?? 1));
@@ -169,11 +174,22 @@ async function runJob(job: Job, pdfPath: string) {
     update();
 
     const ppiByPage = await getImagePpiByPage(pdfPath);
+    const sizes = await getPageSizes(pdfPath, pageCount);
     const vlmTasks: Promise<void>[] = [];
 
     // ①画像解析は全ページを先に済ませ、すぐに結果を返す
     for (const page of job.pages) {
-      const raw = await renderPage(pdfPath, page.page, DISPLAY_DPI);
+      // ページの寸法から解像度を決め、長辺が上限を超えないようにする
+      const size = sizes.get(page.page);
+      if (!size || !(size.w > 0 && size.h > 0) || size.w > MAX_PAGE_PT || size.h > MAX_PAGE_PT) {
+        throw new Error(`${page.page}ページ目の寸法を読み取れないか、大きすぎます`);
+      }
+      const longSideIn = Math.max(size.w, size.h) / 72;
+      const dpi = Math.max(1, Math.min(DISPLAY_DPI, Math.floor(MAX_LONG_SIDE_PX / longSideIn)));
+      const raw = await renderPage(pdfPath, page.page, dpi);
+      if (raw.width * raw.height > MAX_PIXELS) {
+        throw new Error(`${page.page}ページ目の画像が大きすぎます`);
+      }
       const source = () =>
         sharp(raw.data, { raw: { width: raw.width, height: raw.height, channels: raw.channels } });
       const png = await source()

@@ -13,6 +13,19 @@ export async function getPageCount(pdfPath: string): Promise<number> {
   return Number(m[1]);
 }
 
+/** 各ページの寸法（pt、1pt = 1/72 インチ）。キーはページ番号 */
+export async function getPageSizes(pdfPath: string, pageCount: number): Promise<Map<number, { w: number; h: number }>> {
+  const { stdout } = await run("pdfinfo", ["-f", "1", "-l", String(pageCount), pdfPath], {
+    timeout: 30_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const sizes = new Map<number, { w: number; h: number }>();
+  for (const m of stdout.matchAll(/^Page\s+(\d+)\s+size:\s+([\d.]+)\s+x\s+([\d.]+)/gm)) {
+    sizes.set(Number(m[1]), { w: Number(m[2]), h: Number(m[3]) });
+  }
+  return sizes;
+}
+
 /** ページごとの埋め込み画像の実効解像度（最大値）。画像のないページは含まれない */
 export async function getImagePpiByPage(pdfPath: string): Promise<Map<number, number>> {
   const { stdout } = await run("pdfimages", ["-list", pdfPath], {

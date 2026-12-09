@@ -1,8 +1,23 @@
 import { createJob } from "@/lib/scan/jobs";
+import { rejectNonLocal } from "@/lib/scan/request-guard";
 
 const MAX_BYTES = 100 * 1024 * 1024;
+/** multipart の境界やヘッダの分の余裕 */
+const MULTIPART_OVERHEAD = 64 * 1024;
 
 export async function POST(request: Request) {
+  const rejected = rejectNonLocal(request, { mutating: true });
+  if (rejected) return rejected;
+
+  // 本文を読み込む前にサイズを確かめる（巨大な本文でメモリを使い切らないため）
+  const length = Number(request.headers.get("content-length"));
+  if (!Number.isFinite(length) || length <= 0) {
+    return Response.json({ error: "Content-Length が必要です" }, { status: 411 });
+  }
+  if (length > MAX_BYTES + MULTIPART_OVERHEAD) {
+    return Response.json({ error: "ファイルサイズは 100MB までです" }, { status: 413 });
+  }
+
   let form: FormData;
   try {
     form = await request.formData();

@@ -100,6 +100,19 @@ function inkPoints(g: Gray, inkThreshold: number, step: number): Points {
       }
     }
   }
+  // 文字の多いページで計算量が増えすぎないよう、点の数に上限を設けて間引く
+  const MAX_POINTS = 60_000;
+  if (n > MAX_POINTS) {
+    const k = n / MAX_POINTS;
+    let m = 0;
+    for (let i = 0; i < MAX_POINTS; i++) {
+      const src = Math.floor(i * k);
+      xs[m] = xs[src];
+      ys[m] = ys[src];
+      m++;
+    }
+    n = m;
+  }
   return { xs, ys, n };
 }
 

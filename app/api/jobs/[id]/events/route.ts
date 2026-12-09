@@ -1,8 +1,11 @@
+import { rejectNonLocal } from "@/lib/scan/request-guard";
 import { getJob, isValidJobId, subscribe } from "@/lib/scan/jobs";
 import type { Job } from "@/lib/scan/types";
 
 // チェックの進捗を Server-Sent Events で配信する。更新のたびにジョブ全体を送る。
 export async function GET(request: Request, ctx: RouteContext<"/api/jobs/[id]/events">) {
+  const rejected = rejectNonLocal(request, { mutating: false });
+  if (rejected) return rejected;
   const { id } = await ctx.params;
   if (!isValidJobId(id) || !getJob(id)) {
     return Response.json({ error: "ジョブが見つかりません" }, { status: 404 });
