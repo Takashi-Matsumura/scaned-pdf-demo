@@ -53,7 +53,7 @@ export const EMBEDDING_BASE_URL = process.env.EMBEDDING_BASE_URL ?? "http://127.
 /** 質問への回答を書く言語モデル。未指定なら画像チェック用の VLM を使う */
 export const LLM_BASE_URL = process.env.LLM_BASE_URL ?? process.env.VLM_BASE_URL ?? "http://127.0.0.1:8084";
 
-// ---- BoX3（OpenID Connect）でのログイン。3 つとも設定したときだけ有効になる ----
+// ---- BoX3（OpenID Connect）でのログイン。OIDC_ISSUER / OIDC_CLIENT_ID / OIDC_CLIENT_SECRET / APP_BASE_URL の 4 つとも設定したときだけ有効になる ----
 
 /** BoX3 の発行者 URL（BoX3 の OIDC_ISSUER と同じ値。例: https://box3.example.local/api/oidc） */
 export const OIDC_ISSUER = (process.env.OIDC_ISSUER ?? "").replace(/\/+$/, "");
@@ -61,10 +61,11 @@ export const OIDC_CLIENT_ID = process.env.OIDC_CLIENT_ID ?? "";
 export const OIDC_CLIENT_SECRET = process.env.OIDC_CLIENT_SECRET ?? "";
 /**
  * このアプリの公開 URL（例: https://docs.example.local）。BoX3 からの戻り先
- * {APP_BASE_URL}/api/auth/oidc/callback を組み立てる。Host ヘッダは信用しない
+ * {APP_BASE_URL}/api/auth/oidc/callback を組み立てる。Host ヘッダは信用しない。
+ * 既定値は置かない（設定し忘れたまま本番で有効になり、戻り先が誤った URL になるのを防ぐ）
  */
-export const APP_BASE_URL = (process.env.APP_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/+$/, "");
+export const APP_BASE_URL = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
 /** 画面に出すボタンの名前 */
 export const OIDC_PROVIDER_NAME = process.env.OIDC_PROVIDER_NAME ?? "BoX3";
 
-export const OIDC_ENABLED = Boolean(OIDC_ISSUER && OIDC_CLIENT_ID && OIDC_CLIENT_SECRET);
+export const OIDC_ENABLED = Boolean(OIDC_ISSUER && OIDC_CLIENT_ID && OIDC_CLIENT_SECRET && APP_BASE_URL);

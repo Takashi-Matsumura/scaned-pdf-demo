@@ -198,8 +198,8 @@ brew install poppler llama.cpp
 | `DEFAULT_RETENTION_YEARS` | `10` | 保存期限の初期値（取引年月日からの年数。「設定」で変更可） |
 | `ENTRY_DEADLINE_BUSINESS_DAYS` | `7` | 受領から申請までの期限の目安（営業日。「設定」で変更可） |
 | `OIDC_ISSUER` | なし | BoX3 でのログインに使う発行者 URL（BoX3 の `OIDC_ISSUER` と同じ値） |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | なし | BoX3 の「OIDC クライアント」で発行した値。`OIDC_ISSUER` と 3 つそろったときだけ「BoX3 でログイン」を出す |
-| `APP_BASE_URL` | `http://127.0.0.1:3000` | このアプリの公開 URL。BoX3 からの戻り先 `{APP_BASE_URL}/api/auth/oidc/callback` を作る |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | なし | BoX3 の「OIDC クライアント」で発行した値。`OIDC_ISSUER`・`APP_BASE_URL` と 4 つそろったときだけ「BoX3 でログイン」を出す |
+| `APP_BASE_URL` | なし | このアプリの公開 URL（例: `https://docs.example.local`、手元で試すなら `http://127.0.0.1:3000`）。BoX3 からの戻り先 `{APP_BASE_URL}/api/auth/oidc/callback` を作る。設定しないと BoX3 でのログインは無効 |
 | `OIDC_PROVIDER_NAME` | `BoX3` | ログインボタンに出す名前 |
 
 ### BoX3 でのログイン（シングルサインオン）
