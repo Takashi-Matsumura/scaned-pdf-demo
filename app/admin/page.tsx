@@ -136,7 +136,7 @@ async function Content() {
                 <tr>
                   <th className="py-1 pr-3">ログイン ID</th>
                   <th className="py-1 pr-3">氏名</th>
-                  <th className="py-1">役割・部門・状態</th>
+                  <th className="py-1">役割・部門・BoX3 用メールアドレス・状態</th>
                 </tr>
               </thead>
               <tbody>
@@ -149,7 +149,14 @@ async function Content() {
                     </td>
                     <td className="py-1.5">
                       <UserRowControls
-                        user={{ id: u.id, role: u.role, departmentId: u.department_id, active: u.active === 1 }}
+                        user={{
+                          id: u.id,
+                          role: u.role,
+                          departmentId: u.department_id,
+                          active: u.active === 1,
+                          email: u.email,
+                          oidcLinked: u.oidc_linked === 1,
+                        }}
                         departments={departments}
                         isSelf={u.id === user.id}
                       />

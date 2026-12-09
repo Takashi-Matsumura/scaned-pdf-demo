@@ -246,6 +246,14 @@ const MIGRATIONS: Migration[] = [
   CREATE INDEX chunks_document ON chunks(document_id);
   `,
   },
+  // 3: BoX3（OpenID Connect）でのログイン。メールアドレスで初回照合し、以降は BoX3 の利用者 ID（sub）で結び付ける
+  `
+  ALTER TABLE users ADD COLUMN email TEXT;
+  ALTER TABLE users ADD COLUMN oidc_sub TEXT;
+  CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
+  CREATE UNIQUE INDEX users_oidc_sub ON users(oidc_sub) WHERE oidc_sub IS NOT NULL;
+  ALTER TABLE sessions ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'password';
+  `,
 ];
 
 export function openDatabase(dbPath: string): DatabaseSync {

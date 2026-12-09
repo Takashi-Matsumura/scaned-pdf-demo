@@ -82,6 +82,7 @@ export function UserForm({ departments }: { departments: Department[] }) {
           const r = await send("/api/admin/users", "POST", {
             loginId,
             name: fd.get("name"),
+            email: fd.get("email"),
             role: fd.get("role"),
             departmentId: fd.get("departmentId") || null,
           });
@@ -99,6 +100,9 @@ export function UserForm({ departments }: { departments: Department[] }) {
         </Field>
         <Field label="氏名" className="w-36">
           <input name="name" required className={inputClass} />
+        </Field>
+        <Field label="メールアドレス（BoX3 でのログイン用・任意）" className="w-64">
+          <input name="email" type="email" placeholder="yamada@example.co.jp" className={inputClass} />
         </Field>
         <Field label="役割" className="w-40">
           <select name="role" defaultValue="registrant" className={inputClass}>
@@ -134,7 +138,7 @@ export function UserRowControls({
   departments,
   isSelf,
 }: {
-  user: { id: number; role: Role; departmentId: number | null; active: boolean };
+  user: { id: number; role: Role; departmentId: number | null; active: boolean; email: string | null; oidcLinked: boolean };
   departments: Department[];
   isSelf: boolean;
 }) {
@@ -142,9 +146,11 @@ export function UserRowControls({
   const [role, setRole] = useState<Role>(user.role);
   const [departmentId, setDepartmentId] = useState(user.departmentId === null ? "" : String(user.departmentId));
   const [active, setActive] = useState(user.active);
+  const [email, setEmail] = useState(user.email ?? "");
   const [error, setError] = useState<string | null>(null);
   const [issued, setIssued] = useState<string | null>(null);
-  const dirty = role !== user.role || departmentId !== (user.departmentId === null ? "" : String(user.departmentId)) || active !== user.active;
+  const dirty = role !== user.role || departmentId !== (user.departmentId === null ? "" : String(user.departmentId)) || active !== user.active ||
+    email.trim().toLowerCase() !== (user.email ?? "");
 
   return (
     <div>
@@ -164,6 +170,17 @@ export function UserRowControls({
             </option>
           ))}
         </select>
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="メールアドレス（BoX3 用）"
+          aria-label="メールアドレス（BoX3 でのログイン用）"
+          className={`${inputClass} w-56`}
+        />
+        <span className={`text-xs ${user.oidcLinked ? "text-emerald-700" : "text-neutral-400"}`}>
+          {user.oidcLinked ? "BoX3 連携済み" : "BoX3 未連携"}
+        </span>
         <label className="flex items-center gap-1 text-xs">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} disabled={isSelf} />
           有効
@@ -173,7 +190,12 @@ export function UserRowControls({
           disabled={!dirty}
           className={`${subButtonClass} py-1 text-xs`}
           onClick={async () => {
-            const r = await send(`/api/admin/users/${user.id}`, "PATCH", { role, departmentId: departmentId || null, active });
+            const r = await send(`/api/admin/users/${user.id}`, "PATCH", {
+              role,
+              departmentId: departmentId || null,
+              active,
+              email,
+            });
             if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
             else {
               setError(null);

@@ -32,6 +32,8 @@ export function transaction<T>(fn: () => T): T {
 export type AuditAction =
   | "login"
   | "login_failed"
+  | "login_oidc_failed"
+  | "oidc_linked"
   | "logout"
   | "password_changed"
   | "user_created"

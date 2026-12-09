@@ -14,18 +14,15 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(userId: number) {
+export async function createSession(userId: number, authMethod: "password" | "oidc" = "password") {
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_HOURS * 3600_000);
   const d = db();
   d.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now.toISOString());
-  d.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(
-    tokenHash(token),
-    userId,
-    now.toISOString(),
-    expires.toISOString(),
-  );
+  d.prepare(
+    "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, auth_method) VALUES (?, ?, ?, ?, ?)",
+  ).run(tokenHash(token), userId, now.toISOString(), expires.toISOString(), authMethod);
   (await cookies()).set(COOKIE_NAME, token, {
     httpOnly: true,
     secure: COOKIE_SECURE,
@@ -56,6 +53,7 @@ type UserRow = {
   department_name: string | null;
   department_code: string | null;
   must_change_password: number;
+  auth_method: string;
 };
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
@@ -66,7 +64,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const row = db()
     .prepare(
       `SELECT u.id, u.login_id, u.name, u.role, u.department_id, d.name AS department_name, d.code AS department_code,
-              u.must_change_password
+              u.must_change_password, s.auth_method
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          LEFT JOIN departments d ON d.id = u.department_id
@@ -82,7 +80,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     departmentId: row.department_id,
     departmentName: row.department_name,
     departmentCode: row.department_code,
-    mustChangePassword: row.must_change_password === 1,
+    // BoX3 でログインした人はこのアプリのパスワードを使っていないので、初期パスワードの変更を求めない
+    mustChangePassword: row.must_change_password === 1 && row.auth_method !== "oidc",
   };
 }
 
