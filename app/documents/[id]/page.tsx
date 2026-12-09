@@ -17,6 +17,8 @@ import {
 import { LINK_RELATIONS, listLinks, listVersions, type VersionRow } from "@/lib/docs/lifecycle";
 import { todayJst } from "@/lib/docs/metadata";
 import { getSettings } from "@/lib/settings";
+import { db } from "@/lib/db";
+import ReindexButton from "./reindex-button";
 import DocumentActions from "./document-actions";
 import LinksPanel from "./links-panel";
 import AppHeader from "../../app-header";
@@ -166,6 +168,8 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
 
           {versions.length > 0 && <Versions versions={versions} />}
 
+          {doc.status === "registered" && <BodyText doc={doc} isAdmin={user.role === "admin"} />}
+
           <section className="rounded-lg border border-neutral-300 bg-white p-4 text-sm">
             <h3 className="font-bold">保存と記録</h3>
             <dl className="mt-2 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">
@@ -285,6 +289,48 @@ const COLUMN_LABEL: Record<string, string> = {
   paper_location: FIELD_LABEL.paperLocation,
   notes: FIELD_LABEL.notes,
 };
+
+const TEXT_STATUS: Record<DocumentRow["text_status"], string> = {
+  none: "対象外",
+  queued: "読み取り待ち",
+  running: "読み取り中",
+  done: "読み取り済み",
+  error: "読み取りに失敗",
+};
+
+/** スキャン画像から読み取った本文（AI 検索の対象） */
+function BodyText({ doc, isAdmin }: { doc: DocumentRow; isAdmin: boolean }) {
+  const pages = db()
+    .prepare("SELECT page, text FROM document_pages WHERE document_id = ? ORDER BY page")
+    .all(doc.id) as Array<{ page: number; text: string }>;
+  return (
+    <section className="rounded-lg border border-neutral-300 bg-white p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-bold">本文（読み取った文字）</h3>
+        <span className={`text-xs ${doc.text_status === "error" ? "text-red-700" : "text-neutral-500"}`}>
+          {TEXT_STATUS[doc.text_status]}
+          {doc.text_status === "running" && `（${doc.text_pages_done} / ${doc.page_count} ページ）`}
+          {doc.text_status === "error" && doc.text_error && `：${doc.text_error}`}
+        </span>
+        {isAdmin && (doc.text_status === "error" || doc.text_status === "done") && <ReindexButton documentId={doc.id} />}
+      </div>
+      <p className="mt-1 text-xs text-neutral-500">AI 検索で使います。読み取りの誤りがあり得るため、正式な内容は PDF で確かめてください。</p>
+      {pages.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs text-sky-700">本文を表示（{pages.length} ページ）</summary>
+          <div className="mt-2 max-h-96 space-y-3 overflow-auto rounded bg-neutral-50 p-3 text-xs leading-relaxed">
+            {pages.map((p) => (
+              <div key={p.page}>
+                <p className="font-semibold text-neutral-500">{p.page}ページ目</p>
+                <p className="whitespace-pre-wrap">{p.text}</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
 
 /** 版の一覧。各版で変わった項目を示す */
 function Versions({ versions }: { versions: VersionRow[] }) {

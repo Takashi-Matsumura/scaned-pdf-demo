@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { audit, db, nowIso, transaction } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth/roles";
+import { invalidateVectorCache } from "@/lib/ai/search";
 import { documentCode, todayJst, type DocumentMetadata } from "./metadata";
 import {
   canManageDocument,
@@ -286,6 +287,7 @@ export async function approveDisposal(user: CurrentUser, id: number) {
       sha256: doc.sha256,
     });
   });
+  invalidateVectorCache();
   if (pdf) {
     await fs.chmod(pdf, 0o644).catch(() => {});
     await fs.rm(pdf, { force: true });

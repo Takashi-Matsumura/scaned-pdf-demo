@@ -345,12 +345,6 @@ export function relativePathFor(dept: Department, id: number, m: DocumentMetadat
   return { rel: path.join(dept.code, m.txnDate.slice(0, 4), fileName), fileName };
 }
 
-/** 確定後に呼ぶ処理（本文の読み取りの開始など）。循環参照を避けるため登録制にする */
-const afterConfirmHooks: Array<(id: number) => void> = [];
-export function onDocumentConfirmed(fn: (id: number) => void) {
-  afterConfirmHooks.push(fn);
-}
-
 /**
  * 登録を確定する。規則どおりのファイル名で保存先に書き出し（上書き不可・読み取り専用）、
  * メタデータの写し（.json）を横に置き、版 1 として記録する。
@@ -446,7 +440,6 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
     throw e;
   }
   await fs.rm(staging, { force: true });
-  for (const hook of afterConfirmHooks) hook(id);
 }
 
 export async function rejectDocument(user: CurrentUser, id: number, reason: string): Promise<void> {

@@ -5,6 +5,9 @@ import { listUsers } from "@/lib/auth/admin";
 import { db, verifyAuditChain } from "@/lib/db";
 import { listDepartments } from "@/lib/docs/repository";
 import { getSettings } from "@/lib/settings";
+import { indexerSummary, kickIndexer } from "@/lib/ai/indexer";
+import { EMBEDDING_BASE_URL, LLM_BASE_URL, OCR_BASE_URL } from "@/lib/server/config";
+import ReindexButton from "../documents/[id]/reindex-button";
 import AppHeader from "../app-header";
 import { Loading } from "../form-ui";
 import { DepartmentForm, SettingsForm, UserForm, UserRowControls } from "./admin-forms";
@@ -60,6 +63,8 @@ async function Content() {
   const users = listUsers();
   const chain = verifyAuditChain();
   const settings = getSettings();
+  kickIndexer();
+  const idx = indexerSummary();
   const recent = db()
     .prepare(
       `SELECT a.id, a.at, a.action, a.document_id, u.name AS user_name
@@ -74,6 +79,17 @@ async function Content() {
         <section className="rounded-lg border border-neutral-300 bg-white p-4 xl:col-span-2">
           <h2 className="font-bold">設定</h2>
           <SettingsForm initial={settings} />
+        </section>
+        <section className="rounded-lg border border-neutral-300 bg-white p-4 text-sm xl:col-span-2">
+          <h2 className="font-bold">本文の読み取り（AI 検索）</h2>
+          <p className="mt-1">
+            読み取り済み {idx.done ?? 0} 件・待ち {idx.queued ?? 0} 件・{idx.running ? "読み取り中" : "停止中"}・失敗{" "}
+            <span className={(idx.error ?? 0) > 0 ? "font-semibold text-red-700" : ""}>{idx.error ?? 0}</span> 件{" "}
+            {(idx.error ?? 0) > 0 && <ReindexButton />}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500">
+            OCR：{OCR_BASE_URL}・ベクトル化：{EMBEDDING_BASE_URL}・回答：{LLM_BASE_URL}（いずれもこのサーバの中。環境変数で変更）
+          </p>
         </section>
 
         <section className="rounded-lg border border-neutral-300 bg-white p-4">
