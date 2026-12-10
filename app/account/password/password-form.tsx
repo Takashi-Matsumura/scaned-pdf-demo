@@ -1,11 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { buttonClass, Field, inputClass } from "../../form-ui";
 
 export default function PasswordForm() {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -28,8 +26,10 @@ export default function PasswordForm() {
           });
           const data = (await res.json()) as { error?: string };
           if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-          router.replace("/");
-          router.refresh();
+          // ログインし直した（Cookie が変わった）ので、ページごと読み込み直す。
+          // router.replace("/") だと、初回ログイン時に覚えた「/ → /account/password への転送」が使われ、この画面に留まってしまう
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 認証状態が変わったので、ルーターが覚えている内容を捨てて読み込み直す
+          window.location.assign("/");
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
           setBusy(false);
