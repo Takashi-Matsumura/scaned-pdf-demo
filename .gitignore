@@ -50,3 +50,6 @@ next-env.d.ts
 
 # docker のこの環境だけの設定
 /compose.override.yaml
+
+# 操作説明の動画づくり（scripts/video）の作業フォルダ
+/.video/
