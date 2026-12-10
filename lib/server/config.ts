@@ -57,6 +57,11 @@ export const LLM_BASE_URL = process.env.LLM_BASE_URL ?? process.env.VLM_BASE_URL
 
 /** BoX3 の発行者 URL（BoX3 の OIDC_ISSUER と同じ値。例: https://box3.example.local/api/oidc） */
 export const OIDC_ISSUER = (process.env.OIDC_ISSUER ?? "").replace(/\/+$/, "");
+/**
+ * discovery 文書の URL。未指定なら {OIDC_ISSUER}/.well-known/openid-configuration。
+ * BoX3 は issuer が https://box.example と URL のルートでも、discovery は /api/oidc/.well-known/openid-configuration に置いているため指定できるようにする
+ */
+export const OIDC_DISCOVERY_URL = process.env.OIDC_DISCOVERY_URL || `${OIDC_ISSUER}/.well-known/openid-configuration`;
 export const OIDC_CLIENT_ID = process.env.OIDC_CLIENT_ID ?? "";
 export const OIDC_CLIENT_SECRET = process.env.OIDC_CLIENT_SECRET ?? "";
 /**

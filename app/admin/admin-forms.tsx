@@ -222,9 +222,87 @@ export function UserRowControls({
             パスワードを再発行
           </button>
         )}
+        {!isSelf && (
+          <button
+            type="button"
+            className="text-xs text-red-700 underline"
+            onClick={async () => {
+              if (!confirm("この利用者を削除しますか？ ログインできなくなり、一覧から消えます。監査ログや文書の記録には氏名が残ります。元に戻せません。")) return;
+              const r = await send(`/api/admin/users/${user.id}`, "DELETE");
+              if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
+              else {
+                setError(null);
+                router.refresh();
+              }
+            }}
+          >
+            削除
+          </button>
+        )}
       </div>
       {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
       {issued && <IssuedPassword loginId="" password={issued} onClose={() => setIssued(null)} />}
+    </div>
+  );
+}
+
+/** 承認待ちの利用者：役割と部門を選んで承認するか、却下する */
+export function PendingUserControls({ userId, departments }: { userId: number; departments: Department[] }) {
+  const router = useRouter();
+  const [role, setRole] = useState<Role>("registrant");
+  const [departmentId, setDepartmentId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (url: string, method: string, body?: unknown) => {
+    setBusy(true);
+    const r = await send(url, method, body);
+    setBusy(false);
+    if (!r.ok) setError(String(r.data.error ?? "失敗しました"));
+    else {
+      setError(null);
+      router.refresh();
+    }
+  };
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${inputClass} w-40`} aria-label="役割">
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r]}
+            </option>
+          ))}
+        </select>
+        <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`} aria-label="部門">
+          <option value="">（なし）</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={busy}
+          className={`${buttonClass} py-1 text-xs`}
+          onClick={() => run(`/api/admin/users/${userId}`, "PATCH", { role, departmentId: departmentId || null, active: true })}
+        >
+          承認
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className={`${subButtonClass} py-1 text-xs`}
+          onClick={() => {
+            if (confirm("この利用者を却下しますか？ 無効のまま残り、BoX3 でログインしても使えません。")) {
+              void run(`/api/admin/users/${userId}/reject`, "POST");
+            }
+          }}
+        >
+          却下
+        </button>
+      </div>
+      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
   );
 }

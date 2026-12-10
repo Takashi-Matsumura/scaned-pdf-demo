@@ -43,3 +43,10 @@ next-env.d.ts
 # scan checker
 /data/
 /samples/
+
+# docker（社内 CA の証明書は環境ごとに置く）
+/docker/certs/
+!.env.docker.example
+
+# docker のこの環境だけの設定
+/compose.override.yaml

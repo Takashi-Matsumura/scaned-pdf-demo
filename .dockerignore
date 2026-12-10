@@ -1,0 +1,11 @@
+.git
+.next
+node_modules
+data
+samples
+docker/certs
+.env*
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+.DS_Store

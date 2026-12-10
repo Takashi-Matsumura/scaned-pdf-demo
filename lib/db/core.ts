@@ -254,6 +254,14 @@ const MIGRATIONS: Migration[] = [
   CREATE UNIQUE INDEX users_oidc_sub ON users(oidc_sub) WHERE oidc_sub IS NOT NULL;
   ALTER TABLE sessions ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'password';
   `,
+  // 4: BoX3 で初めてログインした未登録の人を「承認待ち」（無効）で自動作成する。承認・却下で 0 に戻す
+  `
+  ALTER TABLE users ADD COLUMN pending_approval INTEGER NOT NULL DEFAULT 0;
+  `,
+  // 5: 利用者の削除。監査ログや文書が参照しているため行は消さず、削除済みの印を付ける
+  `
+  ALTER TABLE users ADD COLUMN deleted_at TEXT;
+  `,
 ];
 
 export function openDatabase(dbPath: string): DatabaseSync {
