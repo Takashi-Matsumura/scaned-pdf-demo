@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { requireApiUser } from "@/lib/auth/session";
 import { UPLOAD_ROLES } from "@/lib/auth/roles";
 import { getJob, inputPdfPath, isValidJobId, markRegistered } from "@/lib/scan/jobs";
+import { reviewItems } from "@/lib/scan/review";
 import { parseMetadata, todayJst } from "@/lib/docs/metadata";
 import { departmentChoiceProblem, getDepartment, registerDocument, UserError } from "@/lib/docs/repository";
 
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   if (auth.error) return auth.error;
   const { user } = auth;
 
-  let body: { jobId?: unknown; metadata?: unknown; qualityConfirmed?: unknown };
+  let body: { jobId?: unknown; metadata?: unknown; reviewed?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -24,8 +25,13 @@ export async function POST(request: Request) {
   }
   if (job.status !== "done") return Response.json({ error: "チェックが終わっていません" }, { status: 409 });
   if (job.verdict === "ng") return Response.json({ error: "再スキャンが必要な書類は登録できません" }, { status: 409 });
-  if (job.verdict === "warn" && body.qualityConfirmed !== true) {
-    return Response.json({ error: "要確認の指摘を目視で確かめたことにチェックを入れてください" }, { status: 400 });
+  // 「要確認」の指摘は、すべて人が目視で確認してから申請する（画面のチェックボックス）
+  const items = reviewItems(job);
+  const reviewed = new Set(Array.isArray(body.reviewed) ? body.reviewed.filter((k): k is string => typeof k === "string") : []);
+  const unreviewed = items.filter((it) => !reviewed.has(it.key));
+  if (unreviewed.length > 0) {
+    const pages = [...new Set(unreviewed.map((it) => (it.page === null ? "書類全体" : `${it.page} 枚目`)))].join("・");
+    return Response.json({ error: `目視で確認していない「要確認」の指摘があります（${pages}）。すべてにチェックを入れてください` }, { status: 400 });
   }
   if (job.registeredDocumentId !== null) {
     return Response.json({ error: "この PDF は登録を申請済みです" }, { status: 409 });
@@ -47,7 +53,6 @@ export async function POST(request: Request) {
   if (deptProblem) return Response.json({ error: deptProblem, fields: { departmentId: deptProblem } }, { status: 400 });
 
   const ppis = job.pages.map((p) => p.metrics?.ppi).filter((v): v is number => typeof v === "number");
-  const warnings = [...job.documentIssues, ...job.pages.flatMap((p) => p.issues)].filter((i) => i.severity === "warn");
   try {
     // 申請の処理中に同じジョブで二重に申請されないよう、先に印を付ける
     job.registeredDocumentId = -1;
@@ -55,7 +60,10 @@ export async function POST(request: Request) {
       pageCount: job.pageCount,
       minPpi: ppis.length ? Math.round(Math.min(...ppis)) : null,
       verdict: job.verdict === "warn" ? "warn" : "ok",
-      note: warnings.map((w) => w.message).join(" / "),
+      // 何を目視で確認したかを残す（監査ログにも入る）
+      note: items.length
+        ? `申請者が目視で確認済み：${items.map((it) => `${it.page === null ? "書類全体" : `${it.page}枚目`} ${it.issue.message}`).join(" / ")}`
+        : "",
     });
     markRegistered(job, id);
     await fs.rm(inputPdfPath(job.id), { force: true });
