@@ -6,7 +6,8 @@ import { buttonClass } from "../form-ui";
 import LoginForm from "./login-form";
 
 const OIDC_MESSAGES: Record<string, string> = {
-  not_registered: "このアプリの利用者として登録されていないか、無効になっています。システム管理者に、BoX3 のメールアドレスでの登録を依頼してください。",
+  pending: "利用の申請を受け付けました。システム管理者が役割と部門を決めて承認すると、使えるようになります。承認されたら、もう一度ログインしてください。",
+  not_registered: "このアカウントは無効になっています。必要な場合はシステム管理者に問い合わせてください。",
   expired: "ログインに時間がかかりすぎたか、別の画面から始めたため、やり直してください。",
   cancelled: "ログインが中止されました。",
   provider_error: "ログインサーバとの通信に失敗しました。しばらくしてからやり直すか、ID とパスワードでログインしてください。",
@@ -53,7 +54,9 @@ async function OidcLogin({ searchParams }: { searchParams: Promise<Record<string
       <a href="/api/auth/oidc/start" className={`${buttonClass} block w-full text-center`}>
         {OIDC_PROVIDER_NAME} でログイン
       </a>
-      {message && <p className="mt-2 text-sm text-red-700">{message}</p>}
+      {message && (
+        <p className={`mt-2 text-sm ${reason === "pending" ? "rounded-md bg-amber-50 p-3 text-amber-900" : "text-red-700"}`}>{message}</p>
+      )}
       <p className="mt-4 flex items-center gap-2 text-xs text-neutral-400">
         <span className="h-px flex-1 bg-neutral-200" />
         または ID とパスワードで

@@ -10,7 +10,7 @@ import { EMBEDDING_BASE_URL, LLM_BASE_URL, OCR_BASE_URL } from "@/lib/server/con
 import ReindexButton from "../documents/[id]/reindex-button";
 import AppHeader from "../app-header";
 import { Loading } from "../form-ui";
-import { DepartmentForm, SettingsForm, UserForm, UserRowControls } from "./admin-forms";
+import { DepartmentForm, PendingUserControls, SettingsForm, UserForm, UserRowControls } from "./admin-forms";
 
 export default function AdminPage() {
   return (
@@ -25,6 +25,12 @@ export default function AdminPage() {
 const ACTION_LABEL: Record<string, string> = {
   login: "ログイン",
   login_failed: "ログイン失敗",
+  login_oidc_failed: "BoX3 でのログイン失敗",
+  oidc_linked: "BoX3 と結び付け",
+  user_auto_created: "BoX3 から利用を申請（承認待ちで作成）",
+  user_approved: "利用者を承認",
+  user_rejected: "利用者を却下",
+  user_deleted: "利用者を削除",
   logout: "ログアウト",
   password_changed: "パスワード変更",
   user_created: "利用者を作成",
@@ -60,17 +66,19 @@ async function Content() {
     return <p className="p-6 text-sm">この画面はシステム管理者だけが使えます。</p>;
   }
   const departments = listDepartments();
-  const users = listUsers();
+  const allUsers = listUsers();
+  const pending = allUsers.filter((u) => u.pending_approval === 1);
+  const users = allUsers.filter((u) => u.pending_approval !== 1);
   const chain = verifyAuditChain();
   const settings = getSettings();
   kickIndexer();
   const idx = indexerSummary();
   const recent = db()
     .prepare(
-      `SELECT a.id, a.at, a.action, a.document_id, u.name AS user_name
+      `SELECT a.id, a.at, a.action, a.document_id, u.name AS user_name, u.deleted_at IS NOT NULL AS user_deleted
          FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 50`,
     )
-    .all() as Array<{ id: number; at: string; action: string; document_id: number | null; user_name: string | null }>;
+    .all() as Array<{ id: number; at: string; action: string; document_id: number | null; user_name: string | null; user_deleted: number }>;
 
   return (
     <>
@@ -128,6 +136,41 @@ async function Content() {
           </dl>
         </section>
 
+        {pending.length > 0 && (
+          <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 xl:col-span-2">
+            <h2 className="font-bold">承認待ちの利用者（{pending.length} 人）</h2>
+            <p className="mt-1 text-xs text-neutral-600">
+              BoX3 でログインしたが、このアプリに登録されていなかった人です。役割と部門を決めて承認すると使えるようになります。
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-neutral-500">
+                  <tr>
+                    <th className="py-1 pr-3">申請日時</th>
+                    <th className="py-1 pr-3">氏名</th>
+                    <th className="py-1 pr-3">メールアドレス</th>
+                    <th className="py-1 pr-3">ログイン ID</th>
+                    <th className="py-1">役割・部門</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pending.map((u) => (
+                    <tr key={u.id} className="border-t border-amber-200">
+                      <td className="py-1.5 pr-3 tabular-nums text-neutral-600">{jst(u.created_at)}</td>
+                      <td className="py-1.5 pr-3">{u.name}</td>
+                      <td className="py-1.5 pr-3">{u.email ?? <span className="text-neutral-400">（未確認のため未登録）</span>}</td>
+                      <td className="py-1.5 pr-3 font-mono">{u.login_id}</td>
+                      <td className="py-1.5">
+                        <PendingUserControls userId={u.id} departments={departments} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
         <section className="rounded-lg border border-neutral-300 bg-white p-4 xl:col-span-2">
           <h2 className="font-bold">利用者</h2>
           <div className="mt-3 overflow-x-auto">
@@ -181,7 +224,10 @@ async function Content() {
               {recent.map((a) => (
                 <tr key={a.id} className="border-t border-neutral-100">
                   <td className="py-1 pr-3 tabular-nums text-neutral-500">{jst(a.at)}</td>
-                  <td className="py-1 pr-3">{a.user_name ?? "—"}</td>
+                  <td className="py-1 pr-3">
+                    {a.user_name ?? "—"}
+                    {a.user_deleted === 1 && <span className="ml-1 text-xs text-neutral-400">（削除済み）</span>}
+                  </td>
                   <td className="py-1">
                     {ACTION_LABEL[a.action] ?? a.action}
                     {a.document_id !== null && <span className="ml-1 font-mono text-xs">D{String(a.document_id).padStart(6, "0")}</span>}

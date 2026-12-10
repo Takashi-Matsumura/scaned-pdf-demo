@@ -2,18 +2,19 @@ import { cookies } from "next/headers";
 import { audit, db, nowIso } from "@/lib/db";
 import { finishLogin, OIDC_CALLBACK_PATH, OIDC_FLOW_COOKIE, OidcError } from "@/lib/auth/oidc";
 import { createSession } from "@/lib/auth/session";
+import { createPendingOidcUser } from "@/lib/auth/admin";
 import { APP_BASE_URL, OIDC_ENABLED } from "@/lib/server/config";
 import { guardRequest } from "@/lib/server/request-guard";
 
 // Response.redirect はヘッダを変更できず、cookies() で設定した Cookie を載せられないため自前で組み立てる
 const seeOther = (location: string) => new Response(null, { status: 303, headers: { location } });
 
-type LinkedUser = { id: number; active: number; oidc_sub: string | null };
+type LinkedUser = { id: number; active: number; oidc_sub: string | null; pending_approval: number };
 
 const toLogin = (reason: string) => seeOther(`${APP_BASE_URL}/login?oidc=${reason}`);
 
 // BoX3 からの戻り先。本人を確かめ、このアプリの利用者に結び付けてログインさせる。
-// 利用者は自動では作らない（役割と部門はシステム管理者が登録する）。
+// 登録されていない人は「承認待ち」（無効）で自動作成し、システム管理者が役割と部門を決めて承認するまではログインさせない。
 export async function GET(request: Request) {
   const rejected = guardRequest(request, { mutating: false });
   if (rejected) return rejected;
@@ -39,9 +40,9 @@ export async function GET(request: Request) {
 
   const d = db();
   // 結び付け済みならそれを使う。まだなら、確認済みのメールアドレスが一致する未連携の利用者に結び付ける
-  let user = d.prepare("SELECT id, active, oidc_sub FROM users WHERE oidc_sub = ?").get(identity.sub) as LinkedUser | undefined;
+  let user = d.prepare("SELECT id, active, oidc_sub, pending_approval FROM users WHERE oidc_sub = ?").get(identity.sub) as LinkedUser | undefined;
   if (!user && identity.email && identity.emailVerified) {
-    const candidate = d.prepare("SELECT id, active, oidc_sub FROM users WHERE email = ?").get(identity.email) as LinkedUser | undefined;
+    const candidate = d.prepare("SELECT id, active, oidc_sub, pending_approval FROM users WHERE email = ?").get(identity.email) as LinkedUser | undefined;
     if (candidate && candidate.oidc_sub === null) {
       // 無効な利用者は結び付けない（下で拒否する）
       if (candidate.active !== 1) {
@@ -59,10 +60,12 @@ export async function GET(request: Request) {
     }
   }
   if (!user) {
-    audit("login_oidc_failed", null, null, { reason: "not_registered", email: identity.email });
-    return toLogin("not_registered");
+    // 未登録：承認待ちで作る（作った時点ではログインさせない）
+    await createPendingOidcUser(identity);
+    return toLogin("pending");
   }
   if (user.active !== 1) {
+    if (user.pending_approval === 1) return toLogin("pending");
     audit("login_oidc_failed", user.id, null, { reason: "inactive" });
     return toLogin("not_registered");
   }
