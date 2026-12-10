@@ -7,6 +7,7 @@ import PageViewer from "./page-viewer";
 import Link from "next/link";
 import { documentCode } from "@/lib/docs/metadata";
 import RegisterPanel, { type RegisterContext } from "./register-panel";
+import { reviewItems, reviewKey, type ReviewItem } from "@/lib/scan/review";
 
 type Entry =
   | { key: string; fileName: string; state: "uploading" }
@@ -51,6 +52,8 @@ function entryVerdict(e: Entry): Verdict {
 export default function ScanChecker({ registerContext }: { registerContext: RegisterContext }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  /** ファイルごとの「目視で確認した」指摘（ファイルを切り替えても残す） */
+  const [reviews, setReviews] = useState<Record<string, string[]>>({});
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const sources = useRef(new Map<string, EventSource>());
@@ -217,6 +220,15 @@ export default function ScanChecker({ registerContext }: { registerContext: Regi
           entry={selected}
           registerContext={registerContext}
           onRegistered={(id) => markRegistered(selected.key, id)}
+          reviewed={new Set(reviews[selected.key] ?? [])}
+          onToggleReview={(key, on) =>
+            setReviews((prev) => {
+              const next = new Set(prev[selected.key] ?? []);
+              if (on) next.add(key);
+              else next.delete(key);
+              return { ...prev, [selected.key]: [...next] };
+            })
+          }
         />
       )}
     </div>
@@ -228,10 +240,14 @@ function Workspace({
   entry,
   registerContext,
   onRegistered,
+  reviewed,
+  onToggleReview,
 }: {
   entry: Entry;
   registerContext: RegisterContext;
   onRegistered: (documentId: number) => void;
+  reviewed: Set<string>;
+  onToggleReview: (key: string, on: boolean) => void;
 }) {
   const [pageNo, setPageNo] = useState(1);
   const [mode, setMode] = useState<"result" | "register">("result");
@@ -319,6 +335,7 @@ function Workspace({
           <RegisterPanel
             job={job}
             ctx={registerContext}
+            reviewed={[...reviewed]}
             onBack={() => setMode("result")}
             onRegistered={(id) => {
               onRegistered(id);
@@ -334,14 +351,16 @@ function Workspace({
               fileName={entry.fileName}
               onSelectPage={goTo}
               onRegister={() => setMode("register")}
+              reviewed={reviewed}
+              onToggleReview={onToggleReview}
             />
           </div>
           {page && (
             <div className="shrink-0 overflow-y-auto overscroll-contain rounded-lg md:max-h-[30%]">
-              <PageDetail page={page} />
+              <PageDetail page={page} reviewed={reviewed} onToggleReview={onToggleReview} />
             </div>
           )}
-          <PageList pages={pages} current={page?.page ?? 0} onSelect={goTo} />
+          <PageList pages={pages} current={page?.page ?? 0} onSelect={goTo} reviewed={reviewed} />
         </aside>
       )}
     </div>
@@ -365,16 +384,19 @@ function ResultSummary({
   fileName,
   onSelectPage,
   onRegister,
+  reviewed,
+  onToggleReview,
 }: {
   job: Job;
   fileName: string;
   onSelectPage: (n: number) => void;
   onRegister: () => void;
+  reviewed: Set<string>;
+  onToggleReview: (key: string, on: boolean) => void;
 }) {
   const checked = job.pages.filter((p) => p.stage === "done").length;
   const ngPages = job.pages.filter((p) => p.verdict === "ng");
   const docNg = job.documentIssues.filter((i) => i.severity === "ng");
-  const docWarn = job.documentIssues.filter((i) => i.severity === "warn");
 
   return (
     <section className={`rounded-lg border-2 bg-white p-4 ${BORDER_STYLE[job.verdict]}`}>
@@ -416,19 +438,30 @@ function ResultSummary({
           </ul>
         </div>
       )}
-      {docWarn.length > 0 && <IssueList issues={docWarn} className="mt-3 text-sm" />}
+      {/* 書類全体の「要確認」も、1 件ずつ目視で確認する */}
+      <IssueList issues={job.documentIssues} page={null} reviewed={reviewed} onToggleReview={onToggleReview} onlyWarn className="mt-3 text-sm" />
       {job.status === "done" && job.verdict === "ok" && (
         <p className="mt-3 text-sm text-emerald-700">
           問題は見つかりませんでした。念のため全ページを目視で確認してください。
         </p>
       )}
-      <RegisterCallout job={job} onRegister={onRegister} />
+      <RegisterCallout job={job} onRegister={onRegister} reviewed={reviewed} onSelectPage={onSelectPage} />
     </section>
   );
 }
 
 /** チェックが終わり再スキャンが不要なら、登録の申請へ進めるようにする */
-function RegisterCallout({ job, onRegister }: { job: Job; onRegister: () => void }) {
+function RegisterCallout({
+  job,
+  onRegister,
+  reviewed,
+  onSelectPage,
+}: {
+  job: Job;
+  onRegister: () => void;
+  reviewed: Set<string>;
+  onSelectPage: (n: number) => void;
+}) {
   if (job.status !== "done" || job.verdict === "ng" || job.verdict === "pending") return null;
   if (job.registeredDocumentId !== null && job.registeredDocumentId > 0) {
     return (
@@ -440,12 +473,42 @@ function RegisterCallout({ job, onRegister }: { job: Job; onRegister: () => void
       </p>
     );
   }
+  // 「要確認」の指摘をすべて目視で確認するまでは申請できない
+  const items = reviewItems(job);
+  const left: ReviewItem[] = items.filter((it) => !reviewed.has(it.key));
+  const leftPages = [...new Set(left.map((it) => it.page).filter((p): p is number => p !== null))];
   return (
-    <div className="mt-3 flex items-center gap-3 border-t border-neutral-200 pt-3">
+    <div className="mt-3 border-t border-neutral-200 pt-3">
+      {items.length > 0 && (
+        <div className={`mb-3 rounded-md p-3 text-sm ${left.length ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-800"}`}>
+          <p className="font-semibold">
+            目視での確認：{items.length - left.length} / {items.length} 件
+            {left.length === 0 && "（すべて確認済み）"}
+          </p>
+          {left.length > 0 && (
+            <p className="mt-1 text-xs">
+              「要確認」の指摘を画像で確かめ、問題がなければ各指摘の「目視で確認した」にチェックを入れてください。すべて確認すると申請できます。
+              {leftPages.length > 0 && (
+                <span className="mt-1 block">
+                  未確認：
+                  {leftPages.map((p) => (
+                    <button key={p} type="button" onClick={() => onSelectPage(p)} className="ml-1 underline">
+                      {p} 枚目
+                    </button>
+                  ))}
+                  {left.some((it) => it.page === null) && <span className="ml-1">書類全体</span>}
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+    <div className="flex items-center gap-3">
       <button
         type="button"
         onClick={onRegister}
-        className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-700"
+        disabled={left.length > 0}
+        className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40"
       >
         この書類の登録を申請する
       </button>
@@ -457,6 +520,7 @@ function RegisterCallout({ job, onRegister }: { job: Job; onRegister: () => void
             : ""}
       </span>
     </div>
+    </div>
   );
 }
 
@@ -465,7 +529,15 @@ function shortMessage(m: string): string {
   return m.replace(/（電子帳簿保存法[^）]*）/, "");
 }
 
-function PageDetail({ page }: { page: PageResult }) {
+function PageDetail({
+  page,
+  reviewed,
+  onToggleReview,
+}: {
+  page: PageResult;
+  reviewed: Set<string>;
+  onToggleReview: (key: string, on: boolean) => void;
+}) {
   return (
     <section className="rounded-lg border border-neutral-300 bg-white p-4 text-sm">
       <div className="flex items-center gap-2">
@@ -483,7 +555,7 @@ function PageDetail({ page }: { page: PageResult }) {
         {page.stage === "done" && page.issues.length === 0 ? (
           <p className="text-emerald-700">問題は見つかりませんでした。</p>
         ) : (
-          <IssueList issues={page.issues} />
+          <IssueList issues={page.issues} page={page.page} reviewed={reviewed} onToggleReview={onToggleReview} />
         )}
         {page.issues.some((i) => i.regions?.length) && (
           <p className="mt-2 text-xs text-neutral-500">番号は左の画像の枠と対応しています。</p>
@@ -497,10 +569,12 @@ function PageList({
   pages,
   current,
   onSelect,
+  reviewed,
 }: {
   pages: PageResult[];
   current: number;
   onSelect: (n: number) => void;
+  reviewed: Set<string>;
 }) {
   return (
     <section className="flex min-h-48 flex-col rounded-lg border border-neutral-300 bg-white p-2 text-sm md:min-h-0 md:flex-1">
@@ -520,6 +594,7 @@ function PageList({
               <span className="truncate text-xs text-neutral-600">
                 {p.issues.length === 0 ? (p.stage === "done" ? "問題なし" : "") : `${p.issues.length} 件の指摘`}
               </span>
+              <ReviewMark page={p} reviewed={reviewed} />
             </button>
           </li>
         ))}
@@ -528,17 +603,59 @@ function PageList({
   );
 }
 
-function IssueList({ issues, className = "" }: { issues: Issue[]; className?: string }) {
-  if (issues.length === 0) return null;
+/**
+ * 指摘の一覧。「要確認」の指摘には「目視で確認した」のチェックを付ける（page と onToggleReview を渡したとき）。
+ * key は元の issues の並び順で作るので、絞り込まずに渡す（onlyWarn で表示だけ絞る）
+ */
+function IssueList({
+  issues,
+  className = "",
+  page,
+  reviewed,
+  onToggleReview,
+  onlyWarn = false,
+}: {
+  issues: Issue[];
+  className?: string;
+  page?: number | null;
+  reviewed?: Set<string>;
+  onToggleReview?: (key: string, on: boolean) => void;
+  onlyWarn?: boolean;
+}) {
+  const numbered = numberIssues(issues).map((x, index) => ({ ...x, index }));
+  const shown = onlyWarn ? numbered.filter(({ issue }) => issue.severity === "warn") : numbered;
+  if (shown.length === 0) return null;
   return (
     <ul className={`space-y-1.5 ${className}`}>
-      {numberIssues(issues).map(({ issue, no }, n) => (
-        <li key={n} className={issue.severity === "ng" ? "text-red-700" : "text-amber-800"}>
-          {issue.severity === "ng" ? "✕ " : "△ "}
-          {no !== null && <span className="font-bold">{mark(no)} </span>}
-          {issue.message}
-        </li>
-      ))}
+      {shown.map(({ issue, no, index }) => {
+        const key = page !== undefined ? reviewKey(page, index, issue) : null;
+        const reviewable = issue.severity === "warn" && key !== null && reviewed && onToggleReview;
+        return (
+          <li key={index} className={issue.severity === "ng" ? "text-red-700" : "text-amber-800"}>
+            {issue.severity === "ng" ? "✕ " : "△ "}
+            {no !== null && <span className="font-bold">{mark(no)} </span>}
+            {issue.message}
+            {reviewable && (
+              <label className="mt-1 flex w-fit cursor-pointer items-center gap-1.5 rounded border border-amber-300 bg-white px-2 py-0.5 text-xs text-neutral-800">
+                <input type="checkbox" checked={reviewed.has(key)} onChange={(e) => onToggleReview(key, e.target.checked)} />
+                目視で確認した（問題なし）
+              </label>
+            )}
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** ページ一覧に出す、要確認の指摘の確認状況 */
+function ReviewMark({ page, reviewed }: { page: PageResult; reviewed: Set<string> }) {
+  const keys = page.issues.flatMap((issue, i) => (issue.severity === "warn" ? [reviewKey(page.page, i, issue)] : []));
+  if (keys.length === 0) return null;
+  const done = keys.filter((k) => reviewed.has(k)).length;
+  return (
+    <span className={`ml-auto shrink-0 text-xs ${done === keys.length ? "text-emerald-700" : "text-amber-700"}`}>
+      {done === keys.length ? "✓ 確認済み" : `未確認 ${keys.length - done}`}
+    </span>
   );
 }

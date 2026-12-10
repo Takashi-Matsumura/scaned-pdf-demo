@@ -49,18 +49,19 @@ function initialValues(job: Job, ctx: RegisterContext): { values: FormValues; ai
 export default function RegisterPanel({
   job,
   ctx,
+  reviewed,
   onBack,
   onRegistered,
 }: {
   job: Job;
   ctx: RegisterContext;
+  /** 目視で確認した「要確認」の指摘（チェック結果の画面でチェックしたもの） */
+  reviewed: string[];
   onBack: () => void;
   onRegistered: (documentId: number) => void;
 }) {
   const extracting = job.extraction.status === "waiting" || job.extraction.status === "running";
   const [skipWaiting, setSkipWaiting] = useState(false);
-  const [qualityConfirmed, setQualityConfirmed] = useState(false);
-  const needsQualityConfirm = job.verdict === "warn";
 
   return (
     <section className="rounded-lg border border-neutral-300 bg-white p-4">
@@ -89,14 +90,7 @@ export default function RegisterPanel({
               AI で読み取れなかったため、手で入力してください（{job.extraction.error}）。
             </p>
           )}
-          <RegisterForm
-            job={job}
-            ctx={ctx}
-            needsQualityConfirm={needsQualityConfirm}
-            qualityConfirmed={qualityConfirmed}
-            setQualityConfirmed={setQualityConfirmed}
-            onRegistered={onRegistered}
-          />
+          <RegisterForm job={job} ctx={ctx} reviewed={reviewed} onRegistered={onRegistered} />
         </>
       )}
     </section>
@@ -106,16 +100,12 @@ export default function RegisterPanel({
 function RegisterForm({
   job,
   ctx,
-  needsQualityConfirm,
-  qualityConfirmed,
-  setQualityConfirmed,
+  reviewed,
   onRegistered,
 }: {
   job: Job;
   ctx: RegisterContext;
-  needsQualityConfirm: boolean;
-  qualityConfirmed: boolean;
-  setQualityConfirmed: (v: boolean) => void;
+  reviewed: string[];
   onRegistered: (documentId: number) => void;
 }) {
   // 初期値はフォームを開いたときに一度だけ作る
@@ -130,20 +120,11 @@ function RegisterForm({
       defaultRetentionYears={ctx.defaultRetentionYears}
       entryDeadlineDays={ctx.entryDeadlineDays}
       submitLabel="登録を申請する"
-      submitDisabled={needsQualityConfirm && !qualityConfirmed}
-      beforeSubmit={
-        needsQualityConfirm && (
-          <label className="flex items-start gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-            <input type="checkbox" checked={qualityConfirmed} onChange={(e) => setQualityConfirmed(e.target.checked)} className="mt-1" />
-            <span>「要確認」の指摘を目視で確かめ、再スキャンは不要と判断しました。</span>
-          </label>
-        )
-      }
       onSubmit={async (v) => {
         const res = await fetch("/api/documents", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ jobId: job.id, metadata: toPayload(v), qualityConfirmed }),
+          body: JSON.stringify({ jobId: job.id, metadata: toPayload(v), reviewed }),
         });
         const data = (await res.json()) as { id?: number; error?: string; fields?: Record<string, string> };
         if (!res.ok || !data.id) return { error: data.error ?? `HTTP ${res.status}`, fields: data.fields };
