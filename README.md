@@ -245,7 +245,7 @@ brew install poppler llama.cpp
 
 - データベースと PDF はボリューム `scaned-pdf-demo_app-data` に残ります
 - `.env.docker` を変えたら `docker-compose up -d` で作り直します（`restart` では読み直されません）
-- 読み取り（OCR）・AI 検索・画像チェックの llama-server は、ローカルのアドレスしか受け付けないため、いまはコンテナからは使えません
+- 画像チェック・読み取り（OCR）・AI 検索の llama-server はコンテナの外（Mac）で動かし、コンテナからは `host.docker.internal` で指します。送り先として受け付けるのは `127.0.0.1`・`localhost`・`host.docker.internal` だけです（文書を社外に出さないため）。画像チェックの VLM は `compose.yaml` で指定済みで、OCR・埋め込み・回答のサーバは `.env.docker` で指定します
 - ビルド時は社内プロキシ（既定 `http://host.docker.internal:3128`、`BUILD_PROXY` で変更可）を通します
 
 ### BoX3 から部署を同期する

@@ -1,17 +1,11 @@
 import type { VlmResult } from "./types";
+import { assertLocalAiUrl } from "@/lib/server/local-ai";
 
 // ②段階目：ローカルの llama-server（OpenAI 互換 API）に1ページずつ問い合わせる。
-// 送り先はローカルのみ。外部のホストは受け付けない。
+// 送り先はこのマシンの中のみ（lib/server/local-ai.ts）。外部のホストは受け付けない。
 
 const BASE_URL = process.env.VLM_BASE_URL ?? "http://127.0.0.1:8084";
 const TIMEOUT_MS = Number(process.env.VLM_TIMEOUT_MS ?? 60_000);
-
-function assertLocal(url: string) {
-  const host = new URL(url).hostname;
-  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(host)) {
-    throw new Error(`VLM_BASE_URL はローカルのアドレスのみ指定できます（指定値: ${host}）`);
-  }
-}
 
 const SCHEMA = {
   type: "object",
@@ -62,7 +56,7 @@ export async function askVlm({
   schema: object;
   maxTokens: number;
 }): Promise<string> {
-  assertLocal(BASE_URL);
+  assertLocalAiUrl(BASE_URL, "VLM_BASE_URL");
   const res = await fetch(new URL("/v1/chat/completions", BASE_URL), {
     method: "POST",
     headers: { "content-type": "application/json" },

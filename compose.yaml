@@ -32,6 +32,9 @@ services:
     environment:
       # BoX3 の社内 CA を Node.js に信頼させる
       NODE_EXTRA_CA_CERTS: /run/certs/box3-root-ca.crt
+      # 画像チェックの VLM（llama-server）はコンテナの外（Mac）で動かす。コンテナの 127.0.0.1 はコンテナ自身なので
+      # host.docker.internal で Mac を指す。OCR・埋め込み・回答のサーバは .env.docker で指定する（README 参照）
+      VLM_BASE_URL: "${VLM_BASE_URL:-http://host.docker.internal:8084}"
     volumes:
       - app-data:/app/data
       - ./docker/certs:/run/certs:ro
