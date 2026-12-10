@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { Issue, Job, PageResult, Verdict } from "@/lib/scan/types";
 import { PageImage, mark, numberIssues } from "./page-image";
 import PageViewer from "./page-viewer";
@@ -145,15 +146,21 @@ export default function ScanChecker({ registerContext }: { registerContext: Regi
     [track, update],
   );
 
-  const markRegistered = useCallback((key: string, documentId: number) => {
-    setEntries((prev) =>
-      prev.map((e) =>
-        e.key === key && e.state === "tracking" && e.job
-          ? { ...e, job: { ...e.job, registeredDocumentId: documentId } }
-          : e,
-      ),
-    );
-  }, []);
+  const router = useRouter();
+  const markRegistered = useCallback(
+    (key: string, documentId: number) => {
+      setEntries((prev) =>
+        prev.map((e) =>
+          e.key === key && e.state === "tracking" && e.job
+            ? { ...e, job: { ...e.job, registeredDocumentId: documentId } }
+            : e,
+        ),
+      );
+      // トップ画面の「部署の文書」に申請した文書がすぐ出るよう、サーバ側の表示だけ取り直す（スキャン中の内容は残る）
+      router.refresh();
+    },
+    [router],
+  );
 
   const selected = entries.find((e) => e.key === selectedKey) ?? entries[entries.length - 1] ?? null;
   const hasEntries = entries.length > 0;
