@@ -6,6 +6,10 @@ export async function POST(request: Request) {
   const auth = await requireApiUser(request, { mutating: true, allowPasswordChange: true });
   if (auth.error) return auth.error;
   const { user } = auth;
+  // BoX3 でログインした人のパスワードは BoX3 で管理する（このアプリのパスワードは変えさせない）
+  if (user.authMethod === "oidc") {
+    return Response.json({ error: "BoX3 でログインしています。パスワードは BoX3 で変更してください" }, { status: 403 });
+  }
 
   let body: { current?: unknown; next?: unknown };
   try {
