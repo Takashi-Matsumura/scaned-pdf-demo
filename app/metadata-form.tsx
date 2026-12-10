@@ -107,6 +107,9 @@ export default function MetadataForm({
   };
 
   const ai = (key: keyof DocumentMetadata) => aiFields.includes(key) && !touched.has(key);
+  /** AI が読み取った欄は、AI バッジと同じ色の背景にして目立たせる（手で直すと元に戻る） */
+  const fieldClass = (key: keyof DocumentMetadata, extra = "") =>
+    `${ai(key) ? inputClass.replace("bg-white", "bg-violet-100").replace("border-neutral-300", "border-violet-300") : inputClass}${extra ? ` ${extra}` : ""}`;
 
   const today = todayJst();
   const lateDays = isValidDate(v.receivedDate) && v.receivedDate <= today ? businessDaysBetween(v.receivedDate, today) : 0;
@@ -145,7 +148,7 @@ export default function MetadataForm({
         <div className="grid grid-cols-2 gap-3">
           <Field label="取引年月日" required error={errors.txnDate} hint="契約書は契約締結日" className="col-span-1">
             <div className="flex items-center">
-              <input type="date" value={v.txnDate} onChange={(e) => set("txnDate", e.target.value)} className={inputClass} required />
+              <input type="date" value={v.txnDate} onChange={(e) => set("txnDate", e.target.value)} className={fieldClass("txnDate")} required />
               {ai("txnDate") && <AiMark />}
             </div>
           </Field>
@@ -155,7 +158,7 @@ export default function MetadataForm({
                 inputMode="numeric"
                 value={v.amount}
                 onChange={(e) => set("amount", e.target.value)}
-                className={`${inputClass} text-right tabular-nums`}
+                className={fieldClass("amount", "text-right tabular-nums")}
                 placeholder="550000"
               />
               {ai("amount") && <AiMark />}
@@ -164,7 +167,7 @@ export default function MetadataForm({
         </div>
         <Field label="取引先" required error={errors.counterparty} hint="契約の相手方（自社は除く）。「㈱」は「株式会社」にそろえます">
           <div className="flex items-center">
-            <input value={v.counterparty} onChange={(e) => set("counterparty", e.target.value)} className={inputClass} required maxLength={100} />
+            <input value={v.counterparty} onChange={(e) => set("counterparty", e.target.value)} className={fieldClass("counterparty")} required maxLength={100} />
             {ai("counterparty") && <AiMark />}
           </div>
         </Field>
@@ -188,7 +191,7 @@ export default function MetadataForm({
           </Field>
           <Field label="書類種別" required error={errors.docType}>
             <div className="flex items-center">
-              <select value={v.docType} onChange={(e) => set("docType", e.target.value)} className={inputClass}>
+              <select value={v.docType} onChange={(e) => set("docType", e.target.value)} className={fieldClass("docType")}>
                 {DOC_TYPES.map((t) => (
                   <option key={t}>{t}</option>
                 ))}
@@ -199,26 +202,26 @@ export default function MetadataForm({
         </div>
         <Field label="件名" error={errors.title} hint="例: 業務委託契約書（〇〇システム保守）">
           <div className="flex items-center">
-            <input value={v.title} onChange={(e) => set("title", e.target.value)} className={inputClass} maxLength={100} />
+            <input value={v.title} onChange={(e) => set("title", e.target.value)} className={fieldClass("title")} maxLength={100} />
             {ai("title") && <AiMark />}
           </div>
         </Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="契約期間（開始）" error={errors.contractStart}>
             <div className="flex items-center">
-              <input type="date" value={v.contractStart} onChange={(e) => set("contractStart", e.target.value)} className={inputClass} />
+              <input type="date" value={v.contractStart} onChange={(e) => set("contractStart", e.target.value)} className={fieldClass("contractStart")} />
               {ai("contractStart") && <AiMark />}
             </div>
           </Field>
           <Field label="契約期間（終了）" error={errors.contractEnd}>
             <div className="flex items-center">
-              <input type="date" value={v.contractEnd} onChange={(e) => set("contractEnd", e.target.value)} className={inputClass} />
+              <input type="date" value={v.contractEnd} onChange={(e) => set("contractEnd", e.target.value)} className={fieldClass("contractEnd")} />
               {ai("contractEnd") && <AiMark />}
             </div>
           </Field>
           <Field label="自動更新" error={errors.autoRenewal}>
             <div className="flex items-center">
-              <select value={v.autoRenewal} onChange={(e) => set("autoRenewal", e.target.value)} className={inputClass}>
+              <select value={v.autoRenewal} onChange={(e) => set("autoRenewal", e.target.value)} className={fieldClass("autoRenewal")}>
                 {Object.entries(AUTO_RENEWAL).map(([k, l]) => (
                   <option key={k} value={k}>
                     {l}
