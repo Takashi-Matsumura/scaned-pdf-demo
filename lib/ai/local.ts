@@ -1,14 +1,9 @@
 import "server-only";
 import { EMBEDDING_BASE_URL, LLM_BASE_URL, OCR_BASE_URL, OCR_PROMPT } from "@/lib/server/config";
+import { assertLocalAiUrl } from "@/lib/server/local-ai";
 
-// 文書の中身は社外に出さない。送り先はローカルのアドレスに限る。
-function local(base: string, name: string): string {
-  const host = new URL(base).hostname;
-  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(host)) {
-    throw new Error(`${name} はローカルのアドレスのみ指定できます（指定値: ${host}）`);
-  }
-  return base;
-}
+// 文書の中身は社外に出さない。送り先はこのマシンの中に限る。
+const local = assertLocalAiUrl;
 
 async function postJson(base: string, name: string, pathname: string, body: unknown, timeoutMs: number): Promise<unknown> {
   const res = await fetch(new URL(pathname, local(base, name)), {
