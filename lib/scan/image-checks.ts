@@ -21,6 +21,13 @@ export const THRESHOLDS = {
   edgeCutRatio: 0.02,
   /** 辺に沿ってこれより長く続く線は、紙の端の影や罫線とみなして切れには数えない */
   edgeLongRunRatio: 0.3,
+  /**
+   * 切れた文字は端から内側へ線が続く。紙の端の影は 1〜3px の細い線で、すぐ内側は白い。
+   * 区間のうち、内側（端から w〜2w px）にもインクがある列がこの割合に満たず、
+   * かつ線の太さの平均が edgeThinPx 未満なら、影とみなして切れには数えない
+   */
+  edgeInwardRatio: 0.15,
+  edgeThinPx: 4,
   coloredCells: 3,
 } as const;
 
@@ -274,6 +281,7 @@ function toRegion(f: Frame, x: number, y: number, w: number, h: number): Region 
 /**
  * 原稿部分の各辺の際で、文字などが切れている箇所を探す。
  * 辺に沿って長く続く線（紙の端の影・罫線）は除き、短い途切れが並ぶ箇所だけを数える。
+ * 内側へ続かない細い線（紙の端の影が途切れ途切れに写ったもの）も除く。
  */
 function edgeCuts(
   g: Gray,
@@ -287,21 +295,48 @@ function edgeCuts(
   for (const name of EDGES) {
     const vertical = name === "左" || name === "右";
     const len = vertical ? height : width;
+    const across = vertical ? width : height;
+    // 辺に沿った位置 pos で、端から k px 内側の画素がインクか
+    const isInk = (pos: number, k: number): boolean => {
+      if (k >= across) return false;
+      let x: number;
+      let y: number;
+      if (name === "左") [x, y] = [k, pos];
+      else if (name === "右") [x, y] = [width - 1 - k, pos];
+      else if (name === "上") [x, y] = [pos, k];
+      else [x, y] = [pos, height - 1 - k];
+      return data[y * width + x] < inkThreshold;
+    };
     const inked = new Uint8Array(len);
     for (let pos = 0; pos < len; pos++) {
       for (let k = 0; k < w; k++) {
-        let x: number;
-        let y: number;
-        if (name === "左") [x, y] = [k, pos];
-        else if (name === "右") [x, y] = [width - 1 - k, pos];
-        else if (name === "上") [x, y] = [pos, k];
-        else [x, y] = [pos, height - 1 - k];
-        if (data[y * width + x] < inkThreshold) {
+        if (isInk(pos, k)) {
           inked[pos] = 1;
           break;
         }
       }
     }
+    /** 区間が内側へ続いているか（続かない細い線は紙の端の影とみなす） */
+    const continuesInward = ([s0, e0]: [number, number]): boolean => {
+      let inward = 0;
+      let thickness = 0;
+      for (let pos = s0; pos <= e0; pos++) {
+        for (let k = w; k < 2 * w; k++) {
+          if (isInk(pos, k)) {
+            inward++;
+            break;
+          }
+        }
+        // 端の帯の中で最初に見つかったインクから、内側へ何 px 続くか
+        let k = 0;
+        while (k < w && !isInk(pos, k)) k++;
+        let t = 0;
+        while (t < depth && isInk(pos, k + t)) t++;
+        thickness += t;
+      }
+      const n = e0 - s0 + 1;
+      return inward / n >= THRESHOLDS.edgeInwardRatio || thickness / n >= THRESHOLDS.edgeThinPx;
+    };
     // インクのある位置を、15px 以内の隙間はつなげて「区間」にまとめる
     const runs: Array<[number, number]> = [];
     let start = -1;
@@ -316,7 +351,9 @@ function edgeCuts(
       last = pos;
     }
     if (start >= 0) runs.push([start, last]);
-    const short = runs.filter(([s0, e0]) => e0 - s0 + 1 >= 3 && e0 - s0 + 1 < len * THRESHOLDS.edgeLongRunRatio);
+    const short = runs.filter(
+      (r) => r[1] - r[0] + 1 >= 3 && r[1] - r[0] + 1 < len * THRESHOLDS.edgeLongRunRatio && continuesInward(r),
+    );
     const total = short.reduce((acc, [s0, e0]) => acc + (e0 - s0 + 1), 0);
 
     // 近い区間を1つの枠にまとめて表示する
