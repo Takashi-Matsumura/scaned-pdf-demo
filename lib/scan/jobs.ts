@@ -79,6 +79,18 @@ export function markRegistered(job: Job, documentId: number) {
   emit(job);
 }
 
+/**
+ * 申請しないスキャンを破棄する（二重スキャンだったときなど）。チェックが終わり、まだ申請していないものだけ。
+ * 処理中に消すと処理が壊れるので、終わるまでは破棄できない
+ */
+export async function discardJob(job: Job): Promise<string | null> {
+  if (!isSettled(job)) return "チェックが終わるまで破棄できません";
+  if (job.registeredDocumentId !== null) return "登録を申請済みのため破棄できません";
+  store.jobs.delete(job.id);
+  await fs.rm(jobDir(job.id), { recursive: true, force: true });
+  return null;
+}
+
 export function subscribe(id: string, listener: (job: Job) => void): () => void {
   const ev = `job:${id}`;
   store.events.on(ev, listener);
