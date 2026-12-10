@@ -82,6 +82,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     departmentCode: row.department_code,
     // BoX3 でログインした人はこのアプリのパスワードを使っていないので、初期パスワードの変更を求めない
     mustChangePassword: row.must_change_password === 1 && row.auth_method !== "oidc",
+    authMethod: row.auth_method === "oidc" ? "oidc" : "password",
   };
 }
 

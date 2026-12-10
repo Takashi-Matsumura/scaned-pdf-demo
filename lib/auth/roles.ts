@@ -29,6 +29,8 @@ export type CurrentUser = {
   departmentName: string | null;
   departmentCode: string | null;
   mustChangePassword: boolean;
+  /** このセッションのログイン方法。BoX3 でログインした人にはこのアプリのパスワード変更を見せない */
+  authMethod: "password" | "oidc";
 };
 
 /** PDF をチェックして登録を申請できる */

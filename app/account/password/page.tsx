@@ -21,12 +21,20 @@ async function Content() {
       <AppHeader user={user} current="account" />
       <section className="mx-auto mt-6 w-full max-w-md rounded-lg border border-neutral-300 bg-white p-6">
         <h2 className="text-base font-bold">パスワードの変更</h2>
-        {user.mustChangePassword && (
-          <p className="mt-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-            初期パスワードのままです。使い始める前に、ご自身で決めたパスワードに変更してください。
+        {user.authMethod === "oidc" ? (
+          <p className="mt-2 rounded-md bg-neutral-50 p-3 text-sm text-neutral-700">
+            BoX3 でログインしています。パスワードは BoX3 で管理しているため、ここでは変更できません。BoX3 のパスワードは BoX3 で変更してください。
           </p>
+        ) : (
+          <>
+            {user.mustChangePassword && (
+              <p className="mt-2 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+                初期パスワードのままです。使い始める前に、ご自身で決めたパスワードに変更してください。
+              </p>
+            )}
+            <PasswordForm />
+          </>
         )}
-        <PasswordForm />
       </section>
     </>
   );

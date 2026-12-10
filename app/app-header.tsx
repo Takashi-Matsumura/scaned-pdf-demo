@@ -39,7 +39,8 @@ export default function AppHeader({ user, current }: { user: CurrentUser; curren
             {ROLE_LABEL[user.role]}）
           </span>
         </span>
-        {item("account", "/account/password", "パスワード変更")}
+        {/* BoX3 でログインした人のパスワードは BoX3 で管理する。BoX3 のパスワードが変わると誤解されないよう出さない */}
+        {user.authMethod !== "oidc" && item("account", "/account/password", "パスワード変更")}
         <LogoutButton />
       </div>
     </header>
