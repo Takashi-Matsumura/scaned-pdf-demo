@@ -5,7 +5,8 @@ import { DEPT_CODE_RE } from "@/lib/auth/admin";
 import { BOX3_API_TOKEN, BOX3_BASE_URL, BOX3_SYNC_ENABLED } from "@/lib/server/config";
 
 // BoX3 の組織階層（本部 → 部 → 課）のうち「部」を、このアプリの部門マスタとそろえる。
-// - 照合には box3_key を使う（BoX3 の API には ID がないため、code があれば code、なければ「本部名/部名」）
+// - 照合には box3_key を使う（BoX3 の API には ID がないため）。部の code は本部ごとの連番（01, 02 …）なので、
+//   「本部の code/部の code」で照合する。code がなければ本部名・部名を使う
 // - 部門コードは確定した PDF の保存先のフォルダ名なので、既存の部門のコードは変えない
 // - BoX3 からなくなった部門は消さず box3_missing = 1 にし、新しく選ぶ候補から外す
 // - API トークンはサーバの中だけで使い、ログやエラーメッセージに出さない
@@ -23,14 +24,21 @@ type Box3Response = {
 };
 
 /** BoX3 の部（このアプリの部門の候補） */
-export type Box3Section = { key: string; code: string | null; name: string; parentName: string };
+export type Box3Section = { key: string; code: string | null; name: string; parentCode: string | null; parentName: string };
 
 function text(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function sectionKey(code: string | null, parentName: string, name: string): string {
-  return code ? `code:${code}` : `name:${parentName}/${name}`;
+function sectionKey(code: string | null, parentCode: string | null, parentName: string, name: string): string {
+  if (code) return `code:${parentCode ?? `name:${parentName}`}/${code}`;
+  return `name:${parentName}/${name}`;
+}
+
+/** 部門コードの候補にする BoX3 の値。部の code は本部ごとの連番なので「本部の code-部の code」にする */
+function box3CodeOf(s: Box3Section): string | null {
+  if (!s.code) return null;
+  return s.parentCode ? `${s.parentCode}-${s.code}` : s.code;
 }
 
 /** BoX3 から部の一覧を取得する。失敗したら管理者向けの日本語メッセージで Box3Error を投げる */
@@ -79,11 +87,12 @@ export async function fetchBox3Sections(): Promise<{ organizationName: string; s
   const sections: Box3Section[] = [];
   for (const dept of Array.isArray(org.departments) ? org.departments : []) {
     const parentName = text(dept.name);
+    const parentCode = text(dept.code) || null;
     for (const sec of Array.isArray(dept.sections) ? dept.sections : []) {
       const name = text(sec.name);
       if (!name) continue;
       const code = text(sec.code) || null;
-      sections.push({ key: sectionKey(code, parentName, name), code, name, parentName });
+      sections.push({ key: sectionKey(code, parentCode, parentName, name), code, name, parentCode, parentName });
     }
   }
   return { organizationName: text(org.name), sections };
@@ -154,8 +163,8 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
       plan.skipped.push({
         name: s.name,
         parentName: s.parentName,
-        box3Code: s.code,
-        reason: s.code ? `BoX3 に code「${s.code}」の部が複数あります` : "BoX3 に同じ本部・同じ名前の部が複数あります",
+        box3Code: box3CodeOf(s),
+        reason: s.code ? `BoX3 に code「${box3CodeOf(s)}」の部が複数あります` : "BoX3 に同じ本部・同じ名前の部が複数あります",
       });
       continue;
     }
@@ -171,7 +180,7 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
       continue;
     }
     // 手動で作った（BoX3 と結び付いていない）部門で、コードが同じものは同じ部門とみなして結び付ける
-    const upper = s.code?.toUpperCase() ?? null;
+    const upper = box3CodeOf(s)?.toUpperCase() ?? null;
     const manual = upper ? byCode.get(upper) : undefined;
     if (manual && !manual.box3_key && !linkedNow.has(manual.id)) {
       linkedNow.add(manual.id);
@@ -193,17 +202,18 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
     return c;
   };
   for (const s of pendingAdds) {
-    const upper = s.code?.toUpperCase() ?? "";
+    const box3Code = box3CodeOf(s);
+    const upper = box3Code?.toUpperCase() ?? "";
     let proposedCode: string;
     let note: string | null = null;
     if (upper && DEPT_CODE_RE.test(upper) && !usedCodes.has(upper)) {
       proposedCode = upper;
     } else {
       proposedCode = nextGenerated();
-      note = !s.code
+      note = !box3Code
         ? "BoX3 に code がありません"
         : !DEPT_CODE_RE.test(upper)
-          ? `BoX3 の code「${s.code}」は部門コードの形式に合いません`
+          ? `BoX3 の code「${box3Code}」は部門コードの形式に合いません`
           : `code「${upper}」はほかの部門で使われています`;
     }
     usedCodes.add(proposedCode);
@@ -211,7 +221,7 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
       key: s.key,
       name: s.name,
       parentName: s.parentName,
-      box3Code: s.code,
+      box3Code,
       proposedCode,
       codeGenerated: note !== null,
       note,
