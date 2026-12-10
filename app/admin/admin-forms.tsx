@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ROLE_LABEL, ROLES, type Role } from "@/lib/auth/roles";
 import { buttonClass, Field, inputClass, subButtonClass } from "../form-ui";
+import { selectableDepartments, type Department } from "@/lib/docs/departments";
+import type { SyncChange, SyncPlan } from "@/lib/box3/departments";
 
-type Department = { id: number; code: string; name: string };
 
 async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Record<string, unknown> }> {
   const res = await fetch(url, {
@@ -116,7 +117,7 @@ export function UserForm({ departments }: { departments: Department[] }) {
         <Field label="部門" className="w-40">
           <select name="departmentId" defaultValue="" className={inputClass}>
             <option value="">（なし）</option>
-            {departments.map((d) => (
+            {selectableDepartments(departments).map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
               </option>
@@ -164,9 +165,10 @@ export function UserRowControls({
         </select>
         <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`}>
           <option value="">（なし）</option>
-          {departments.map((d) => (
+          {selectableDepartments(departments, user.departmentId).map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
+              {d.box3Missing ? "（BoX3 にない）" : ""}
             </option>
           ))}
         </select>
@@ -275,7 +277,7 @@ export function PendingUserControls({ userId, departments }: { userId: number; d
         </select>
         <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`} aria-label="部門">
           <option value="">（なし）</option>
-          {departments.map((d) => (
+          {selectableDepartments(departments).map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
             </option>
@@ -364,5 +366,185 @@ export function SettingsForm({
         {message && <span className={`text-sm ${Object.keys(errors).length ? "text-red-700" : "text-emerald-700"}`}>{message}</span>}
       </div>
     </form>
+  );
+}
+
+const CHANGE_LABEL: Record<SyncChange["kinds"][number], string> = {
+  rename: "名前の変更",
+  parent: "本部の変更",
+  restore: "BoX3 に戻った",
+  link: "手動で作った部門を BoX3 と結び付け",
+};
+
+/** 「BoX3 から同期」：BoX3 の部の一覧を取得し、追加・変更・BoX3 にない を確認してから反映する */
+export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
+  const router = useRouter();
+  const [plan, setPlan] = useState<SyncPlan | null>(null);
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [codeErrors, setCodeErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    setCodeErrors({});
+    const r = await send("/api/admin/departments/box3-sync", "GET");
+    setBusy(false);
+    if (!r.ok) {
+      setPlan(null);
+      setError(String(r.data.error ?? "BoX3 から取得できませんでした"));
+      return;
+    }
+    const p = r.data as unknown as SyncPlan;
+    setPlan(p);
+    setCodes(Object.fromEntries(p.additions.map((a) => [a.key, a.proposedCode])));
+  };
+
+  const apply = async () => {
+    if (!plan) return;
+    setBusy(true);
+    setError(null);
+    const r = await send("/api/admin/departments/box3-sync", "POST", { fingerprint: plan.fingerprint, codes });
+    setBusy(false);
+    if (!r.ok) {
+      setError(String(r.data.error ?? "反映できませんでした"));
+      setCodeErrors((r.data.codeErrors as Record<string, string>) ?? {});
+      if (r.data.stale) setPlan(null);
+      return;
+    }
+    setPlan(null);
+    setCodeErrors({});
+    setMessage(`追加 ${String(r.data.added)} 件・変更 ${String(r.data.changed)} 件・BoX3 にない ${String(r.data.missing)} 件を反映しました`);
+    router.refresh();
+  };
+
+  const nothingToDo = plan && plan.additions.length === 0 && plan.changes.length === 0 && plan.missing.length === 0;
+
+  return (
+    <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={load} disabled={!enabled || busy} className={`${subButtonClass} py-1 text-xs`}>
+          {busy && !plan ? "BoX3 から取得しています…" : "BoX3 から同期"}
+        </button>
+        <span className="text-xs text-neutral-500">
+          {enabled
+            ? "BoX3 の「部」を部門として取り込みます。反映する前に内容を確認できます"
+            : "BoX3 との同期は設定されていません（環境変数 BOX3_API_TOKEN が必要です）"}
+        </span>
+      </div>
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+      {message && <p className="mt-2 text-sm text-emerald-700">{message}</p>}
+
+      {plan && (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-neutral-600">
+            BoX3 の組織「{plan.organizationName}」：追加 {plan.additions.length} 件・変更 {plan.changes.length} 件・BoX3 にない{" "}
+            {plan.missing.length} 件・変わらない {plan.unchanged} 件
+            {plan.skipped.length > 0 && `・取り込めない ${plan.skipped.length} 件`}
+          </p>
+
+          {plan.additions.length > 0 && (
+            <div>
+              <h3 className="text-xs font-bold">追加する部門</h3>
+              <p className="text-xs text-neutral-500">部門コードは保存先のフォルダ名になり、あとから変えられません。黄色の欄は自動で作った候補です。</p>
+              <table className="mt-1 w-full text-sm">
+                <thead className="text-left text-xs text-neutral-500">
+                  <tr>
+                    <th className="py-1 pr-3">本部</th>
+                    <th className="py-1 pr-3">部（部門名）</th>
+                    <th className="py-1 pr-3">BoX3 の code</th>
+                    <th className="py-1">部門コード</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.additions.map((a) => (
+                    <tr key={a.key} className="border-t border-neutral-200 align-top">
+                      <td className="py-1.5 pr-3">{a.parentName}</td>
+                      <td className="py-1.5 pr-3">{a.name}</td>
+                      <td className="py-1.5 pr-3 font-mono text-xs">{a.box3Code ?? <span className="text-neutral-400">（なし）</span>}</td>
+                      <td className="py-1.5">
+                        <input
+                          value={codes[a.key] ?? ""}
+                          onChange={(e) => setCodes({ ...codes, [a.key]: e.target.value })}
+                          aria-label={`${a.name} の部門コード`}
+                          className={`${inputClass} w-32 font-mono uppercase ${a.codeGenerated ? "bg-amber-50" : ""}`}
+                        />
+                        {a.note && <p className="text-xs text-amber-800">{a.note}</p>}
+                        {codeErrors[a.key] && <p className="text-xs text-red-700">{codeErrors[a.key]}</p>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {plan.changes.length > 0 && (
+            <div>
+              <h3 className="text-xs font-bold">変更する部門（部門コードは変えません）</h3>
+              <table className="mt-1 w-full text-sm">
+                <tbody>
+                  {plan.changes.map((c) => (
+                    <tr key={c.departmentId} className="border-t border-neutral-200">
+                      <td className="py-1.5 pr-3 font-mono">{c.code}</td>
+                      <td className="py-1.5 pr-3">
+                        {c.before.parentName ?? "—"} / {c.before.name} → {c.after.parentName} / {c.after.name}
+                      </td>
+                      <td className="py-1.5 text-xs text-neutral-600">{c.kinds.map((k) => CHANGE_LABEL[k]).join("・")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {plan.missing.length > 0 && (
+            <div>
+              <h3 className="text-xs font-bold">BoX3 にない部門</h3>
+              <p className="text-xs text-neutral-500">
+                削除はしません。文書と利用者はそのまま残りますが、利用者の追加・承認や書類の登録では選べなくなります。
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {plan.missing.map((m) => (
+                  <li key={m.departmentId}>
+                    <span className="font-mono">{m.code}</span> {m.parentName ? `${m.parentName} / ` : ""}
+                    {m.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {plan.skipped.length > 0 && (
+            <div>
+              <h3 className="text-xs font-bold text-red-700">取り込めない部</h3>
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {plan.skipped.map((k, i) => (
+                  <li key={i}>
+                    {k.parentName} / {k.name}：{k.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            {nothingToDo ? (
+              <p className="text-sm text-emerald-700">BoX3 と同じです。反映するものはありません。</p>
+            ) : (
+              <button type="button" onClick={apply} disabled={busy} className={`${buttonClass} py-1 text-xs`}>
+                {busy ? "反映しています…" : "この内容で反映する"}
+              </button>
+            )}
+            <button type="button" onClick={() => setPlan(null)} disabled={busy} className={`${subButtonClass} py-1 text-xs`}>
+              閉じる
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

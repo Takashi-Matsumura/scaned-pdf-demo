@@ -6,7 +6,7 @@ import type { DocumentRow } from "@/lib/docs/repository";
 import MetadataForm, { toPayload, type FormValues } from "../../metadata-form";
 import { inputClass, subButtonClass } from "../../form-ui";
 
-type Department = { id: number; code: string; name: string };
+import type { Department } from "@/lib/docs/departments";
 
 export function valuesFromDoc(doc: DocumentRow): FormValues {
   return {

@@ -44,6 +44,7 @@ export type AuditAction =
   | "user_updated"
   | "password_reset"
   | "department_created"
+  | "departments_synced"
   | "document_registered"
   | "document_confirmed"
   | "document_rejected"

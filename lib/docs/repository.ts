@@ -9,20 +9,42 @@ import { DOCUMENT_ROOT, STAGING_DIR } from "@/lib/server/config";
 import { getSettings } from "@/lib/settings";
 import { buildFileName, businessDaysBetween, documentCode, todayJst, type DocumentMetadata } from "./metadata";
 
-export type Department = { id: number; code: string; name: string };
+import type { Department } from "./departments";
+export type { Department } from "./departments";
 
 // node:sqlite の行はプロトタイプのないオブジェクトなので、クライアントに渡せる普通のオブジェクトにする
 export function plain<T>(row: unknown): T {
   return { ...(row as object) } as T;
 }
 
+const DEPARTMENT_COLUMNS = "id, code, name, box3_parent_name, box3_key IS NOT NULL AS box3_linked, box3_missing";
+
+type DepartmentRow = { id: number; code: string; name: string; box3_parent_name: string | null; box3_linked: number; box3_missing: number };
+
+function toDepartment(r: DepartmentRow): Department {
+  return {
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    box3ParentName: r.box3_parent_name,
+    box3Linked: r.box3_linked === 1,
+    box3Missing: r.box3_missing === 1,
+  };
+}
+
 export function listDepartments(): Department[] {
-  return db().prepare("SELECT id, code, name FROM departments ORDER BY code").all().map((r) => plain<Department>(r));
+  return (db().prepare(`SELECT ${DEPARTMENT_COLUMNS} FROM departments ORDER BY code`).all() as DepartmentRow[]).map(toDepartment);
 }
 
 export function getDepartment(id: number): Department | undefined {
-  const row = db().prepare("SELECT id, code, name FROM departments WHERE id = ?").get(id);
-  return row ? plain<Department>(row) : undefined;
+  const row = db().prepare(`SELECT ${DEPARTMENT_COLUMNS} FROM departments WHERE id = ?`).get(id) as DepartmentRow | undefined;
+  return row ? toDepartment(row) : undefined;
+}
+
+/** BoX3 にない部門を新しく選んだときのエラー文。選べるなら null（いまの部門のままなら BoX3 になくても可） */
+export function departmentChoiceProblem(dept: Department, currentId: number | null): string | null {
+  if (dept.box3Missing && dept.id !== currentId) return `部門「${dept.name}」は BoX3 にないため、新しく選べません`;
+  return null;
 }
 
 export type DocumentStatus = "pending" | "registered" | "rejected" | "deleted" | "disposed";
@@ -359,6 +381,8 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
   }
   const dept = getDepartment(m.departmentId);
   if (!dept) throw new UserError("部門が見つかりません", 400);
+  const deptProblem = departmentChoiceProblem(dept, doc.department_id);
+  if (deptProblem) throw new UserError(deptProblem, 400);
 
   const staging = documentFilePath(doc);
   if (!staging) throw new UserError("確認待ちの PDF が見つかりません", 500);

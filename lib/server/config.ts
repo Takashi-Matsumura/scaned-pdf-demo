@@ -74,3 +74,22 @@ export const APP_BASE_URL = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "")
 export const OIDC_PROVIDER_NAME = process.env.OIDC_PROVIDER_NAME ?? "BoX3";
 
 export const OIDC_ENABLED = Boolean(OIDC_ISSUER && OIDC_CLIENT_ID && OIDC_CLIENT_SECRET && APP_BASE_URL);
+
+function originOf(url: string): string {
+  try {
+    return url ? new URL(url).origin : "";
+  } catch {
+    return "";
+  }
+}
+
+// ---- BoX3 の組織階層（部門マスタの同期）。BOX3_API_TOKEN を設定したときだけ使える ----
+
+/**
+ * BoX3 の外部連携 API トークン（lfat_ で始まる。権限は organization:departments:read だけでよい）。
+ * サーバの中だけで使い、画面・クライアントのコード・ログには出さない
+ */
+export const BOX3_API_TOKEN = process.env.BOX3_API_TOKEN ?? "";
+/** BoX3 の URL。未指定なら OIDC_ISSUER の origin を使う */
+export const BOX3_BASE_URL = (process.env.BOX3_BASE_URL || originOf(OIDC_ISSUER)).replace(/\/+$/, "");
+export const BOX3_SYNC_ENABLED = Boolean(BOX3_API_TOKEN && BOX3_BASE_URL);

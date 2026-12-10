@@ -17,6 +17,7 @@ import {
   type FieldErrors,
 } from "@/lib/docs/metadata";
 import { buttonClass, Field, inputClass } from "./form-ui";
+import { selectableDepartments, type Department } from "@/lib/docs/departments";
 
 export type FormValues = Record<keyof DocumentMetadata, string>;
 
@@ -48,8 +49,6 @@ export function toPayload(v: FormValues) {
     amount: v.amount.trim() === "" ? null : v.amount,
   };
 }
-
-type Department = { id: number; code: string; name: string };
 
 /** AI が読み取った値の印。人が確かめるまで目立たせる */
 function AiMark() {
@@ -182,9 +181,10 @@ export default function MetadataForm({
               required
             >
               <option value="">選んでください</option>
-              {departments.map((d) => (
+              {/* BoX3 にない部門は新しく選べない（いまの部門だけは表示する） */}
+              {selectableDepartments(departments, initial.departmentId).map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name}（{d.code}）
+                  {d.name}（{d.code}）{d.box3Missing ? "・BoX3 にない" : ""}
                 </option>
               ))}
             </select>
