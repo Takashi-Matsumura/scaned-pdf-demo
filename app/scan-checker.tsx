@@ -162,6 +162,22 @@ export default function ScanChecker({ registerContext }: { registerContext: Regi
     [router],
   );
 
+  /** 申請しないスキャンを破棄して一覧から外す（サーバのチェック結果も消す）。失敗したらエラー文を返す */
+  const discardEntry = async (key: string, jobId: string): Promise<string | null> => {
+    const res = await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+    if (!res.ok) return String(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
+    sources.current.get(key)?.close();
+    sources.current.delete(key);
+    setEntries((prev) => prev.filter((e) => e.key !== key));
+    setReviews((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setSelectedKey(null);
+    return null;
+  };
+
   const selected = entries.find((e) => e.key === selectedKey) ?? entries[entries.length - 1] ?? null;
   const hasEntries = entries.length > 0;
 
@@ -254,6 +270,7 @@ export default function ScanChecker({ registerContext }: { registerContext: Regi
           entry={selected}
           registerContext={registerContext}
           onRegistered={(id) => markRegistered(selected.key, id)}
+          onDiscard={selected.state === "tracking" ? () => discardEntry(selected.key, selected.id) : undefined}
           reviewed={new Set(reviews[selected.key] ?? [])}
           onToggleReview={(key, on) =>
             setReviews((prev) => {
@@ -274,12 +291,14 @@ function Workspace({
   entry,
   registerContext,
   onRegistered,
+  onDiscard,
   reviewed,
   onToggleReview,
 }: {
   entry: Entry;
   registerContext: RegisterContext;
   onRegistered: (documentId: number) => void;
+  onDiscard?: () => Promise<string | null>;
   reviewed: Set<string>;
   onToggleReview: (key: string, on: boolean) => void;
 }) {
@@ -370,6 +389,7 @@ function Workspace({
             job={job}
             ctx={registerContext}
             reviewed={[...reviewed]}
+            onDiscard={onDiscard}
             onBack={() => setMode("result")}
             onRegistered={(id) => {
               onRegistered(id);

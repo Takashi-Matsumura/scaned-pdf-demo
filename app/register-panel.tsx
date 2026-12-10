@@ -51,6 +51,7 @@ export default function RegisterPanel({
   job,
   ctx,
   reviewed,
+  onDiscard,
   onBack,
   onRegistered,
 }: {
@@ -58,6 +59,8 @@ export default function RegisterPanel({
   ctx: RegisterContext;
   /** 目視で確認した「要確認」の指摘（チェック結果の画面でチェックしたもの） */
   reviewed: string[];
+  /** 申請せずにこのスキャンを破棄する（二重スキャンだったとき） */
+  onDiscard?: () => Promise<string | null>;
   onBack: () => void;
   onRegistered: (documentId: number) => void;
 }) {
@@ -91,7 +94,7 @@ export default function RegisterPanel({
               AI で読み取れなかったため、手で入力してください（{job.extraction.error}）。
             </p>
           )}
-          <RegisterForm job={job} ctx={ctx} reviewed={reviewed} onRegistered={onRegistered} />
+          <RegisterForm job={job} ctx={ctx} reviewed={reviewed} onDiscard={onDiscard} onRegistered={onRegistered} />
         </>
       )}
     </section>
@@ -102,11 +105,13 @@ function RegisterForm({
   job,
   ctx,
   reviewed,
+  onDiscard,
   onRegistered,
 }: {
   job: Job;
   ctx: RegisterContext;
   reviewed: string[];
+  onDiscard?: () => Promise<string | null>;
   onRegistered: (documentId: number) => void;
 }) {
   // 初期値はフォームを開いたときに一度だけ作る
@@ -114,6 +119,8 @@ function RegisterForm({
   // 二重申請の疑い：登録項目（取引年月日・書類種別・取引先・金額）が同じ文書
   const [similar, setSimilar] = useState<SimilarDocument[]>([]);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
 
   // フォームを開いたとき、AI が読み取った値で先に調べておく
   useEffect(() => {
@@ -155,6 +162,24 @@ function RegisterForm({
               <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-0.5" />
               <span>上の文書を確かめ、別の書類であることを確認しました（同じ書類なら申請しないでください）</span>
             </label>
+            {onDiscard && (
+              <div className="mt-3 border-t border-red-200 pt-3">
+                <button
+                  type="button"
+                  disabled={discarding}
+                  onClick={async () => {
+                    if (!confirm("このスキャンを申請せずに破棄しますか？ チェック結果と PDF はこのアプリから消えます（元のファイルは消えません）。")) return;
+                    setDiscarding(true);
+                    setDiscardError(await onDiscard());
+                    setDiscarding(false);
+                  }}
+                  className="rounded-md border border-red-400 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50"
+                >
+                  {discarding ? "破棄しています…" : "同じ書類なので、申請せずにこのスキャンを破棄する"}
+                </button>
+                {discardError && <p className="mt-1 text-xs">{discardError}</p>}
+              </div>
+            )}
           </div>
         )
       }
