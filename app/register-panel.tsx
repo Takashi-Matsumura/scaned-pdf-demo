@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import type { DocumentMetadata } from "@/lib/docs/metadata";
 import { addYears, todayJst } from "@/lib/docs/metadata";
 import type { Job } from "@/lib/scan/types";
@@ -110,6 +111,21 @@ function RegisterForm({
 }) {
   // 初期値はフォームを開いたときに一度だけ作る
   const [{ values, aiFields }] = useState(() => initialValues(job, ctx));
+  // 二重申請の疑い：登録項目（取引年月日・書類種別・取引先・金額）が同じ文書
+  const [similar, setSimilar] = useState<SimilarDocument[]>([]);
+  const [acknowledged, setAcknowledged] = useState(false);
+
+  // フォームを開いたとき、AI が読み取った値で先に調べておく
+  useEffect(() => {
+    let cancelled = false;
+    void findSimilar(values).then((docs) => {
+      if (!cancelled) setSimilar(docs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [values]);
+
   return (
     <MetadataForm
       initial={values}
@@ -120,11 +136,41 @@ function RegisterForm({
       defaultRetentionYears={ctx.defaultRetentionYears}
       entryDeadlineDays={ctx.entryDeadlineDays}
       submitLabel="登録を申請する"
+      beforeSubmit={
+        similar.length > 0 && (
+          <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+            <p className="font-bold">同じ書類がすでに申請・登録されているかもしれません</p>
+            <p className="mt-1 text-xs">取引年月日・書類種別・取引先（・金額）が同じ文書があります。同じ紙を二重にスキャンしていないか確かめてください。</p>
+            <ul className="mt-2 space-y-1 text-xs">
+              {similar.map((d) => (
+                <li key={d.id}>
+                  <Link href={`/documents/${d.id}`} target="_blank" className="font-mono font-semibold underline">
+                    {d.code}
+                  </Link>{" "}
+                  <span className="rounded bg-white px-1">{d.statusLabel}</span> {d.title || "（件名なし）"}・{d.departmentName}・申請者 {d.registeredByName}
+                </li>
+              ))}
+            </ul>
+            <label className="mt-2 flex items-start gap-2 text-xs">
+              <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-0.5" />
+              <span>上の文書を確かめ、別の書類であることを確認しました（同じ書類なら申請しないでください）</span>
+            </label>
+          </div>
+        )
+      }
       onSubmit={async (v) => {
+        // 入力を直した結果で調べ直す。新しく似た文書が見つかったら、確かめてもらってから申請する
+        const docs = await findSimilar(v);
+        const known = new Set(similar.map((d) => d.id));
+        setSimilar(docs);
+        if (docs.some((d) => !known.has(d.id)) || (docs.length > 0 && !acknowledged)) {
+          setAcknowledged(false);
+          return { error: "同じ書類がすでに申請・登録されているかもしれません。下の一覧を確かめてください" };
+        }
         const res = await fetch("/api/documents", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ jobId: job.id, metadata: toPayload(v), reviewed }),
+          body: JSON.stringify({ jobId: job.id, metadata: toPayload(v), reviewed, similarAcknowledged: docs.map((d) => d.id) }),
         });
         const data = (await res.json()) as { id?: number; error?: string; fields?: Record<string, string> };
         if (!res.ok || !data.id) return { error: data.error ?? `HTTP ${res.status}`, fields: data.fields };
@@ -132,4 +178,25 @@ function RegisterForm({
       }}
     />
   );
+}
+
+type SimilarDocument = {
+  id: number;
+  code: string;
+  statusLabel: string;
+  title: string;
+  departmentName: string;
+  registeredByName: string;
+};
+
+/** 登録項目が同じ文書を探す（失敗しても申請は止めない） */
+async function findSimilar(v: FormValues): Promise<SimilarDocument[]> {
+  const q = new URLSearchParams({ txnDate: v.txnDate, docType: v.docType, counterparty: v.counterparty, amount: v.amount });
+  try {
+    const res = await fetch(`/api/documents/similar?${q}`);
+    if (!res.ok) return [];
+    return ((await res.json()) as { documents: SimilarDocument[] }).documents;
+  } catch {
+    return [];
+  }
 }
