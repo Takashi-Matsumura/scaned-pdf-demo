@@ -198,6 +198,7 @@ brew install poppler llama.cpp
 | `DEFAULT_RETENTION_YEARS` | `10` | 保存期限の初期値（取引年月日からの年数。「設定」で変更可） |
 | `ENTRY_DEADLINE_BUSINESS_DAYS` | `7` | 受領から申請までの期限の目安（営業日。「設定」で変更可） |
 | `OIDC_ISSUER` | なし | BoX3 でのログインに使う発行者 URL（BoX3 の `OIDC_ISSUER` と同じ値） |
+| `OIDC_DISCOVERY_URL` | `{OIDC_ISSUER}/.well-known/openid-configuration` | discovery 文書の URL。BoX3 は `https://<BoX3>/api/oidc/.well-known/openid-configuration` |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | なし | BoX3 の「OIDC クライアント」で発行した値。`OIDC_ISSUER`・`APP_BASE_URL` と 4 つそろったときだけ「BoX3 でログイン」を出す |
 | `APP_BASE_URL` | なし | このアプリの公開 URL（例: `https://docs.example.local`、手元で試すなら `http://127.0.0.1:3000`）。BoX3 からの戻り先 `{APP_BASE_URL}/api/auth/oidc/callback` を作る。設定しないと BoX3 でのログインは無効 |
 | `OIDC_PROVIDER_NAME` | `BoX3` | ログインボタンに出す名前 |
@@ -216,6 +217,33 @@ brew install poppler llama.cpp
 1. BoX3 の `/admin/oidc/clients` でクライアントを作り、リダイレクト URI に `{APP_BASE_URL}/api/auth/oidc/callback` を**完全一致で**登録する（スコープは `openid profile email`）
 2. 表示された client_id と client_secret（**作成時の一度しか表示されない**）を `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` に、`OIDC_ISSUER` と `APP_BASE_URL` も設定して起動し直す
 3. BoX3 を HTTPS で公開していて社内の CA を使っている場合は、`NODE_EXTRA_CA_CERTS` でその CA 証明書を Node.js に読ませる
+
+## Docker で動かす
+
+社内サーバ（Colima など）でコンテナとして動かせます。ポートは既定で 8020 です（`APP_PORT` で変更可）。
+
+1. `.env.docker.example` を `.env.docker` に写し、`APP_BASE_URL`・`ALLOWED_HOSTS` と BoX3 の値を入れる
+2. BoX3 が社内 CA の証明書を使っている場合は、ルート証明書を `docker/certs/box3-root-ca.crt` に置く（Git には入れない）
+3. コンテナの中から BoX3 のホスト名を引けない場合は、`compose.override.yaml`（Git には入れない）で割り当てる
+
+   ```yaml
+   services:
+     app:
+       extra_hosts:
+         - "<BoX3 のホスト名>:host-gateway"
+   ```
+
+4. 起動して、最初のシステム管理者を作る
+
+   ```bash
+   docker-compose up -d --build
+   docker exec -it scaned-pdf-demo node scripts/create-admin.mts <ログインID> <氏名>
+   ```
+
+- データベースと PDF はボリューム `scaned-pdf-demo_app-data` に残ります
+- `.env.docker` を変えたら `docker-compose up -d` で作り直します（`restart` では読み直されません）
+- 読み取り（OCR）・AI 検索・画像チェックの llama-server は、ローカルのアドレスしか受け付けないため、いまはコンテナからは使えません
+- ビルド時は社内プロキシ（既定 `http://host.docker.internal:3128`、`BUILD_PROXY` で変更可）を通します
 
 ## ダミー書類で試す
 

@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Docker で動かすため、必要なファイルだけを .next/standalone にまとめる
+  output: "standalone",
   experimental: {
     agentFeedback: true,
   },

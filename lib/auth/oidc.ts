@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, createPublicKey, randomBytes, verify, type JsonWebKey } from "node:crypto";
-import { APP_BASE_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_ISSUER } from "@/lib/server/config";
+import { APP_BASE_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_DISCOVERY_URL, OIDC_ISSUER } from "@/lib/server/config";
 
 // BoX3 を OpenID Connect Provider とするログイン（Authorization Code + PKCE）。
 // 外部のライブラリを使わず、node:crypto で ID トークンの署名（RS256）を検証する。
@@ -30,7 +30,8 @@ const g = globalThis as typeof globalThis & {
 const CACHE_MS = 10 * 60_000;
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  // 転送には従わない（ログイン画面などへ転送されて HTML を JSON として読むのを防ぐ）
+  const res = await fetch(url, { ...init, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new OidcError("provider_error", `${url}: HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -47,7 +48,7 @@ export class OidcError extends Error {
 async function discovery(): Promise<Discovery> {
   const c = g.__oidcDiscovery;
   if (c && Date.now() - c.at < CACHE_MS) return c.value;
-  const d = await fetchJson<Discovery>(`${OIDC_ISSUER}/.well-known/openid-configuration`);
+  const d = await fetchJson<Discovery>(OIDC_DISCOVERY_URL);
   if (d.issuer.replace(/\/+$/, "") !== OIDC_ISSUER) {
     throw new OidcError("provider_error", "discovery の issuer が OIDC_ISSUER と一致しません");
   }
