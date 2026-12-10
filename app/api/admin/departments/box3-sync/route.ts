@@ -20,9 +20,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireApiUser(request, { mutating: true, roles: ["admin"] });
   if (auth.error) return auth.error;
-  const body = (await request.json().catch(() => ({}))) as { fingerprint?: unknown; codes?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { fingerprint?: unknown; codes?: unknown; skip?: unknown };
   try {
-    const r = await applySync(auth.user.id, body.fingerprint, body.codes);
+    const r = await applySync(auth.user.id, body.fingerprint, body.codes, body.skip);
     if (!r.ok) return Response.json(r, { status: r.stale ? 409 : 400, headers: noStore });
     return Response.json(r, { headers: noStore });
   } catch (e) {

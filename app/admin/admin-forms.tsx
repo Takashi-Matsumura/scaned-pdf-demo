@@ -381,6 +381,8 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
   const router = useRouter();
   const [plan, setPlan] = useState<SyncPlan | null>(null);
   const [codes, setCodes] = useState<Record<string, string>>({});
+  /** 「取り込む」を外した追加（照合値） */
+  const [skip, setSkip] = useState<Set<string>>(new Set());
   const [codeErrors, setCodeErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -401,13 +403,14 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
     const p = r.data as unknown as SyncPlan;
     setPlan(p);
     setCodes(Object.fromEntries(p.additions.map((a) => [a.key, a.proposedCode])));
+    setSkip(new Set());
   };
 
   const apply = async () => {
     if (!plan) return;
     setBusy(true);
     setError(null);
-    const r = await send("/api/admin/departments/box3-sync", "POST", { fingerprint: plan.fingerprint, codes });
+    const r = await send("/api/admin/departments/box3-sync", "POST", { fingerprint: plan.fingerprint, codes, skip: [...skip] });
     setBusy(false);
     if (!r.ok) {
       setError(String(r.data.error ?? "反映できませんでした"));
@@ -449,10 +452,13 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
           {plan.additions.length > 0 && (
             <div>
               <h3 className="text-xs font-bold">追加する部門</h3>
-              <p className="text-xs text-neutral-500">部門コードは保存先のフォルダ名になり、あとから変えられません。黄色の欄は自動で作った候補です。</p>
+              <p className="text-xs text-neutral-500">
+                部門コードは保存先のフォルダ名になり、あとから変えられません。黄色の欄は自動で作った候補です。不要な部門は「取り込む」を外してください（次の同期でまた候補に出ます）。
+              </p>
               <table className="mt-1 w-full text-sm">
                 <thead className="text-left text-xs text-neutral-500">
                   <tr>
+                    <th className="py-1 pr-2">取り込む</th>
                     <th className="py-1 pr-3">本部</th>
                     <th className="py-1 pr-3">部（部門名）</th>
                     <th className="py-1 pr-3">BoX3 の code</th>
@@ -461,15 +467,32 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
                 </thead>
                 <tbody>
                   {plan.additions.map((a) => (
-                    <tr key={a.key} className="border-t border-neutral-200 align-top">
+                    <tr key={a.key} className={`border-t border-neutral-200 align-top ${skip.has(a.key) ? "text-neutral-400" : ""}`}>
+                      <td className="py-1.5 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={!skip.has(a.key)}
+                          aria-label={`${a.name} を取り込む`}
+                          onChange={(e) => {
+                            const next = new Set(skip);
+                            if (e.target.checked) next.delete(a.key);
+                            else next.add(a.key);
+                            setSkip(next);
+                          }}
+                        />
+                      </td>
                       <td className="py-1.5 pr-3">{a.parentName}</td>
-                      <td className="py-1.5 pr-3">{a.name}</td>
+                      <td className="py-1.5 pr-3">
+                        {a.name}
+                        {a.isDivision && <span className="ml-1 text-xs text-neutral-500">（部のない本部）</span>}
+                      </td>
                       <td className="py-1.5 pr-3 font-mono text-xs">{a.box3Code ?? <span className="text-neutral-400">（なし）</span>}</td>
                       <td className="py-1.5">
                         <input
                           value={codes[a.key] ?? ""}
                           onChange={(e) => setCodes({ ...codes, [a.key]: e.target.value })}
                           aria-label={`${a.name} の部門コード`}
+                          disabled={skip.has(a.key)}
                           className={`${inputClass} w-32 font-mono uppercase ${a.codeGenerated ? "bg-amber-50" : ""}`}
                         />
                         {a.note && <p className="text-xs text-amber-800">{a.note}</p>}
