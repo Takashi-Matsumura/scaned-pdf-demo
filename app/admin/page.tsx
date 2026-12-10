@@ -6,11 +6,11 @@ import { db, verifyAuditChain } from "@/lib/db";
 import { listDepartments } from "@/lib/docs/repository";
 import { getSettings } from "@/lib/settings";
 import { indexerSummary, kickIndexer } from "@/lib/ai/indexer";
-import { EMBEDDING_BASE_URL, LLM_BASE_URL, OCR_BASE_URL } from "@/lib/server/config";
+import { BOX3_SYNC_ENABLED, EMBEDDING_BASE_URL, LLM_BASE_URL, OCR_BASE_URL } from "@/lib/server/config";
 import ReindexButton from "../documents/[id]/reindex-button";
 import AppHeader from "../app-header";
 import { Loading } from "../form-ui";
-import { DepartmentForm, PendingUserControls, SettingsForm, UserForm, UserRowControls } from "./admin-forms";
+import { Box3SyncPanel, DepartmentForm, PendingUserControls, SettingsForm, UserForm, UserRowControls } from "./admin-forms";
 
 export default function AdminPage() {
   return (
@@ -37,6 +37,7 @@ const ACTION_LABEL: Record<string, string> = {
   user_updated: "利用者を変更",
   password_reset: "パスワードを再発行",
   department_created: "部門を作成",
+  departments_synced: "BoX3 から部門を同期",
   document_registered: "登録を申請",
   document_confirmed: "登録を確定",
   document_rejected: "差し戻し",
@@ -105,18 +106,32 @@ async function Content() {
           <p className="mt-1 text-xs text-neutral-500">
             部門コードは保存先のフォルダ名になります（{settings.documentRoot}/部門コード/年/）。作成後は変更できません。
           </p>
+          <Box3SyncPanel enabled={BOX3_SYNC_ENABLED} />
           <table className="mt-3 w-full text-sm">
             <thead className="text-left text-xs text-neutral-500">
               <tr>
                 <th className="py-1">コード</th>
                 <th className="py-1">部門名</th>
+                <th className="py-1">BoX3</th>
               </tr>
             </thead>
             <tbody>
               {departments.map((d) => (
-                <tr key={d.id} className="border-t border-neutral-100">
+                <tr key={d.id} className={`border-t border-neutral-100 ${d.box3Missing ? "text-neutral-400" : ""}`}>
                   <td className="py-1.5 font-mono">{d.code}</td>
-                  <td className="py-1.5">{d.name}</td>
+                  <td className="py-1.5">
+                    {d.name}
+                    {d.box3ParentName && <span className="ml-1 text-xs text-neutral-500">（{d.box3ParentName}）</span>}
+                  </td>
+                  <td className="py-1.5 text-xs">
+                    {d.box3Missing ? (
+                      <span className="text-amber-700">BoX3 にない（新しく選べません）</span>
+                    ) : d.box3Linked ? (
+                      <span className="text-emerald-700">連携</span>
+                    ) : (
+                      <span className="text-neutral-400">手動で作成</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

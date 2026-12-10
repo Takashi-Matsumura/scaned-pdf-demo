@@ -11,6 +11,7 @@ import {
   canWorkOnDocument,
   diffMetadata,
   documentFilePath,
+  departmentChoiceProblem,
   getDepartment,
   getDocument,
   plain,
@@ -89,6 +90,8 @@ export async function correctDocument(user: CurrentUser, id: number, m: Document
   if (Object.keys(changes).length === 0) throw new UserError("変更された項目がありません", 400);
   const dept = getDepartment(m.departmentId);
   if (!dept) throw new UserError("部門が見つかりません", 400);
+  const deptProblem = departmentChoiceProblem(dept, doc.department_id);
+  if (deptProblem) throw new UserError(deptProblem, 400);
 
   const root = storageRootOf(doc);
   const oldPdf = documentFilePath(doc);

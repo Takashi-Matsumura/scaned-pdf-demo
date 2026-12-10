@@ -3,7 +3,7 @@ import { requireApiUser } from "@/lib/auth/session";
 import { UPLOAD_ROLES } from "@/lib/auth/roles";
 import { getJob, inputPdfPath, isValidJobId, markRegistered } from "@/lib/scan/jobs";
 import { parseMetadata, todayJst } from "@/lib/docs/metadata";
-import { getDepartment, registerDocument, UserError } from "@/lib/docs/repository";
+import { departmentChoiceProblem, getDepartment, registerDocument, UserError } from "@/lib/docs/repository";
 
 // 品質チェックを終えた PDF の登録を申請する
 export async function POST(request: Request) {
@@ -38,9 +38,13 @@ export async function POST(request: Request) {
   if (user.role !== "admin" && m.departmentId !== user.departmentId) {
     return Response.json({ error: "自部門の書類だけを登録できます", fields: { departmentId: "自部門を選んでください" } }, { status: 403 });
   }
-  if (!getDepartment(m.departmentId)) {
+  const dept = getDepartment(m.departmentId);
+  if (!dept) {
     return Response.json({ error: "部門が見つかりません", fields: { departmentId: "部門を選んでください" } }, { status: 400 });
   }
+  // 新しい書類は、BoX3 にない部門には登録できない
+  const deptProblem = departmentChoiceProblem(dept, null);
+  if (deptProblem) return Response.json({ error: deptProblem, fields: { departmentId: deptProblem } }, { status: 400 });
 
   const ppis = job.pages.map((p) => p.metrics?.ppi).filter((v): v is number => typeof v === "number");
   const warnings = [...job.documentIssues, ...job.pages.flatMap((p) => p.issues)].filter((i) => i.severity === "warn");

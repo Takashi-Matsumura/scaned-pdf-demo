@@ -7,7 +7,7 @@ import MetadataForm, { toPayload } from "../../metadata-form";
 import { buttonClass, inputClass, subButtonClass } from "../../form-ui";
 import { valuesFromDoc } from "./confirm-panel";
 
-type Department = { id: number; code: string; name: string };
+import type { Department } from "@/lib/docs/departments";
 
 async function post(url: string, body?: unknown): Promise<{ error?: string; fields?: Record<string, string> } | null> {
   const res = await fetch(url, {

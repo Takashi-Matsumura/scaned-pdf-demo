@@ -49,20 +49,29 @@ function emailTaken(email: string | null, exceptUserId: number | null): boolean 
   return Boolean(db().prepare("SELECT 1 FROM users WHERE email = ? AND id IS NOT ?").get(email, exceptUserId));
 }
 
-const DEPT_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,19}$/;
+/** 部門コード。確定した PDF の保存先のフォルダ名になる */
+export const DEPT_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,19}$/;
 
 export type UserInput = { role: Role; departmentId: number | null };
 
-/** 役割と部門の組み合わせを確かめる（システム管理者と閲覧者以外は部門が必須） */
-export function validateRoleDepartment(input: { role?: unknown; departmentId?: unknown }): UserInput | string {
+/**
+ * 役割と部門の組み合わせを確かめる（システム管理者と閲覧者以外は部門が必須）。
+ * BoX3 にない部門は新しく選べない（currentDepartmentId と同じ＝いまの部門のままなら可）
+ */
+export function validateRoleDepartment(
+  input: { role?: unknown; departmentId?: unknown },
+  currentDepartmentId: number | null = null,
+): UserInput | string {
   const role = input.role as Role;
   if (!ROLES.includes(role)) return "役割を選んでください";
   const raw = input.departmentId;
   const departmentId = raw === null || raw === undefined || raw === "" ? null : Number(raw);
   if (departmentId !== null) {
-    if (!Number.isInteger(departmentId) || !db().prepare("SELECT 1 FROM departments WHERE id = ?").get(departmentId)) {
-      return "部門が見つかりません";
-    }
+    const dept = Number.isInteger(departmentId)
+      ? (db().prepare("SELECT name, box3_missing FROM departments WHERE id = ?").get(departmentId) as { name: string; box3_missing: number } | undefined)
+      : undefined;
+    if (!dept) return "部門が見つかりません";
+    if (dept.box3_missing === 1 && departmentId !== currentDepartmentId) return `部門「${dept.name}」は BoX3 にないため、新しく選べません`;
   } else if (role !== "admin" && role !== "viewer") {
     return "この役割には部門が必要です";
   }
@@ -120,7 +129,7 @@ export function updateUser(
   if (emailTaken(em.email, userId)) return "そのメールアドレスはほかの利用者に登録されています";
   // メールアドレスを変えたら BoX3 との結び付けを外す（次の BoX3 ログインで新しいアドレスで照合し直す）
   const emailChanged = em.email !== before.email;
-  const rd = validateRoleDepartment(input);
+  const rd = validateRoleDepartment(input, before.department_id);
   if (typeof rd === "string") return rd;
   const active = input.active === false ? 0 : 1;
   if (userId === actorId && (active === 0 || rd.role !== "admin")) return "自分自身の管理者権限は外せません";

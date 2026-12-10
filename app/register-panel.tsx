@@ -6,9 +6,10 @@ import { addYears, todayJst } from "@/lib/docs/metadata";
 import type { Job } from "@/lib/scan/types";
 import MetadataForm, { EMPTY_VALUES, toPayload, type FormValues } from "./metadata-form";
 import { subButtonClass } from "./form-ui";
+import type { Department } from "@/lib/docs/departments";
 
 export type RegisterContext = {
-  departments: Array<{ id: number; code: string; name: string }>;
+  departments: Department[];
   /** 本人の部門（システム管理者は null のことがある） */
   userDepartmentId: number | null;
   canChooseDepartment: boolean;

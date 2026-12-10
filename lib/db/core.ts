@@ -262,6 +262,14 @@ const MIGRATIONS: Migration[] = [
   `
   ALTER TABLE users ADD COLUMN deleted_at TEXT;
   `,
+  // 6: BoX3 の部（Section）との同期。box3_key は照合のための値（code があれば code、なければ「本部名/部名」）
+  `
+  ALTER TABLE departments ADD COLUMN box3_key TEXT;
+  ALTER TABLE departments ADD COLUMN box3_parent_name TEXT;
+  ALTER TABLE departments ADD COLUMN box3_missing INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE departments ADD COLUMN box3_synced_at TEXT;
+  CREATE UNIQUE INDEX departments_box3_key ON departments(box3_key) WHERE box3_key IS NOT NULL;
+  `,
 ];
 
 export function openDatabase(dbPath: string): DatabaseSync {
