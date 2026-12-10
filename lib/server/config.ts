@@ -83,7 +83,7 @@ function originOf(url: string): string {
   }
 }
 
-// ---- BoX3 の組織階層（部門マスタの同期）。BOX3_API_TOKEN を設定したときだけ使える ----
+// ---- BoX3 の組織階層（部署マスタの同期）。BOX3_API_TOKEN を設定したときだけ使える ----
 
 /**
  * BoX3 の外部連携 API トークン（lfat_ で始まる。権限は organization:departments:read だけでよい）。

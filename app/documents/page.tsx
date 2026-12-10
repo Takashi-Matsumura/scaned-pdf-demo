@@ -5,6 +5,7 @@ import { ALL_DEPARTMENT_ROLES } from "@/lib/auth/roles";
 import { DOC_TYPES, documentCode } from "@/lib/docs/metadata";
 import { parseFilters, type RawParams } from "@/lib/docs/filters";
 import { listDepartments, searchDocuments } from "@/lib/docs/repository";
+import DepartmentOptions from "../department-options";
 import StatusBadge from "./status-badge";
 import AppHeader from "../app-header";
 import { buttonClass, Field, inputClass, Loading, subButtonClass } from "../form-ui";
@@ -43,8 +44,8 @@ async function Content({ searchParams }: { searchParams: Promise<RawParams> }) {
           <h2 className="font-bold">検索条件</h2>
           <p className="text-xs text-neutral-500">
             {allDepts
-              ? "全部門の文書を検索できます。"
-              : "登録済みの文書は全部門のものを検索できます。確認待ち・差し戻しは自部門のものだけです。"}
+              ? "全部署の文書を検索できます。"
+              : "登録済みの文書は全部署のものを検索できます。確認待ち・差し戻しは自部署のものだけです。"}
           </p>
           <Field label="状態">
             <select name="status" defaultValue={filters.status} className={inputClass}>
@@ -82,14 +83,10 @@ async function Content({ searchParams }: { searchParams: Promise<RawParams> }) {
               ))}
             </select>
           </Field>
-          <Field label="部門">
+          <Field label="部署">
             <select name="department" defaultValue={filters.departmentId ?? ""} className={inputClass}>
               <option value="">すべて</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+              <DepartmentOptions departments={departments} />
             </select>
           </Field>
           <div className="grid grid-cols-2 gap-2">
@@ -142,7 +139,7 @@ async function Content({ searchParams }: { searchParams: Promise<RawParams> }) {
                     <th className="px-3 py-2">取引先</th>
                     <th className="px-3 py-2 text-right">金額（税込）</th>
                     <th className="px-3 py-2">書類種別・件名</th>
-                    <th className="px-3 py-2">部門</th>
+                    <th className="px-3 py-2">部署</th>
                     <th className="px-3 py-2">状態</th>
                   </tr>
                 </thead>

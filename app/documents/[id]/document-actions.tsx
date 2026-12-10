@@ -112,7 +112,7 @@ export default function DocumentActions({
 
       {paperPending && (
         <div className="rounded-md bg-amber-50 p-3 text-amber-900">
-          <p>登録が確定しました。紙の原本は、スキャンした部門（{doc.department_name}）で廃棄してください。</p>
+          <p>登録が確定しました。紙の原本は、スキャンした部署（{doc.department_name}）で廃棄してください。</p>
           {canWork ? (
             <button
               type="button"
@@ -194,7 +194,7 @@ export default function DocumentActions({
         </div>
       )}
       {!canManage && active && (
-        <p className="text-xs text-neutral-500">訂正・削除・廃棄の申請は、{doc.department_name}の部門管理者かシステム管理者が行います。</p>
+        <p className="text-xs text-neutral-500">訂正・削除・廃棄の申請は、{doc.department_name}の部署管理者かシステム管理者が行います。</p>
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}
 

@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ROLE_LABEL, ROLES, type Role } from "@/lib/auth/roles";
 import { buttonClass, Field, inputClass, subButtonClass } from "../form-ui";
-import { selectableDepartments, type Department } from "@/lib/docs/departments";
+import type { Department } from "@/lib/docs/departments";
+import DepartmentOptions from "../department-options";
 import type { SyncChange, SyncPlan } from "@/lib/box3/departments";
 
 
@@ -36,14 +37,14 @@ export function DepartmentForm() {
         }
       }}
     >
-      <Field label="部門コード" className="w-32">
+      <Field label="部署コード" className="w-32">
         <input name="code" required placeholder="SALES" className={`${inputClass} font-mono uppercase`} />
       </Field>
-      <Field label="部門名" className="w-48">
+      <Field label="部署名" className="w-48">
         <input name="name" required placeholder="営業部" className={inputClass} />
       </Field>
       <button type="submit" className={buttonClass}>
-        部門を追加
+        部署を追加
       </button>
       {error && <p className="w-full text-sm text-red-700">{error}</p>}
     </form>
@@ -114,14 +115,10 @@ export function UserForm({ departments }: { departments: Department[] }) {
             ))}
           </select>
         </Field>
-        <Field label="部門" className="w-40">
+        <Field label="部署" className="w-40">
           <select name="departmentId" defaultValue="" className={inputClass}>
             <option value="">（なし）</option>
-            {selectableDepartments(departments).map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
+            <DepartmentOptions departments={departments} selectable />
           </select>
         </Field>
         <button type="submit" className={buttonClass}>
@@ -165,12 +162,7 @@ export function UserRowControls({
         </select>
         <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`}>
           <option value="">（なし）</option>
-          {selectableDepartments(departments, user.departmentId).map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.box3Missing ? "（BoX3 にない）" : ""}
-            </option>
-          ))}
+          <DepartmentOptions departments={departments} selectable currentId={user.departmentId} />
         </select>
         <input
           type="email"
@@ -248,7 +240,7 @@ export function UserRowControls({
   );
 }
 
-/** 承認待ちの利用者：役割と部門を選んで承認するか、却下する */
+/** 承認待ちの利用者：役割と部署を選んで承認するか、却下する */
 export function PendingUserControls({ userId, departments }: { userId: number; departments: Department[] }) {
   const router = useRouter();
   const [role, setRole] = useState<Role>("registrant");
@@ -275,13 +267,9 @@ export function PendingUserControls({ userId, departments }: { userId: number; d
             </option>
           ))}
         </select>
-        <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`} aria-label="部門">
+        <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`} aria-label="部署">
           <option value="">（なし）</option>
-          {selectableDepartments(departments).map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
+          <DepartmentOptions departments={departments} selectable />
         </select>
         <button
           type="button"
@@ -373,7 +361,7 @@ const CHANGE_LABEL: Record<SyncChange["kinds"][number], string> = {
   rename: "名前の変更",
   parent: "本部の変更",
   restore: "BoX3 に戻った",
-  link: "手動で作った部門を BoX3 と結び付け",
+  link: "手動で作った部署を BoX3 と結び付け",
 };
 
 /** 「BoX3 から同期」：BoX3 の部の一覧を取得し、追加・変更・BoX3 にない を確認してから反映する */
@@ -381,6 +369,8 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
   const router = useRouter();
   const [plan, setPlan] = useState<SyncPlan | null>(null);
   const [codes, setCodes] = useState<Record<string, string>>({});
+  /** 「取り込む」を外した追加（照合値） */
+  const [skip, setSkip] = useState<Set<string>>(new Set());
   const [codeErrors, setCodeErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -401,13 +391,14 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
     const p = r.data as unknown as SyncPlan;
     setPlan(p);
     setCodes(Object.fromEntries(p.additions.map((a) => [a.key, a.proposedCode])));
+    setSkip(new Set());
   };
 
   const apply = async () => {
     if (!plan) return;
     setBusy(true);
     setError(null);
-    const r = await send("/api/admin/departments/box3-sync", "POST", { fingerprint: plan.fingerprint, codes });
+    const r = await send("/api/admin/departments/box3-sync", "POST", { fingerprint: plan.fingerprint, codes, skip: [...skip] });
     setBusy(false);
     if (!r.ok) {
       setError(String(r.data.error ?? "反映できませんでした"));
@@ -431,7 +422,7 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
         </button>
         <span className="text-xs text-neutral-500">
           {enabled
-            ? "BoX3 の「部」を部門として取り込みます。反映する前に内容を確認できます"
+            ? "BoX3 の「部」を部署として取り込みます。反映する前に内容を確認できます"
             : "BoX3 との同期は設定されていません（環境変数 BOX3_API_TOKEN が必要です）"}
         </span>
       </div>
@@ -448,28 +439,48 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
 
           {plan.additions.length > 0 && (
             <div>
-              <h3 className="text-xs font-bold">追加する部門</h3>
-              <p className="text-xs text-neutral-500">部門コードは保存先のフォルダ名になり、あとから変えられません。黄色の欄は自動で作った候補です。</p>
+              <h3 className="text-xs font-bold">追加する部署</h3>
+              <p className="text-xs text-neutral-500">
+                部署コードは保存先のフォルダ名になり、あとから変えられません。黄色の欄は自動で作った候補です。不要な部署は「取り込む」を外してください（次の同期でまた候補に出ます）。
+              </p>
               <table className="mt-1 w-full text-sm">
                 <thead className="text-left text-xs text-neutral-500">
                   <tr>
+                    <th className="py-1 pr-2">取り込む</th>
                     <th className="py-1 pr-3">本部</th>
-                    <th className="py-1 pr-3">部（部門名）</th>
+                    <th className="py-1 pr-3">部（部署名）</th>
                     <th className="py-1 pr-3">BoX3 の code</th>
-                    <th className="py-1">部門コード</th>
+                    <th className="py-1">部署コード</th>
                   </tr>
                 </thead>
                 <tbody>
                   {plan.additions.map((a) => (
-                    <tr key={a.key} className="border-t border-neutral-200 align-top">
+                    <tr key={a.key} className={`border-t border-neutral-200 align-top ${skip.has(a.key) ? "text-neutral-400" : ""}`}>
+                      <td className="py-1.5 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={!skip.has(a.key)}
+                          aria-label={`${a.name} を取り込む`}
+                          onChange={(e) => {
+                            const next = new Set(skip);
+                            if (e.target.checked) next.delete(a.key);
+                            else next.add(a.key);
+                            setSkip(next);
+                          }}
+                        />
+                      </td>
                       <td className="py-1.5 pr-3">{a.parentName}</td>
-                      <td className="py-1.5 pr-3">{a.name}</td>
+                      <td className="py-1.5 pr-3">
+                        {a.name}
+                        {a.isDivision && <span className="ml-1 text-xs text-neutral-500">（部のない本部）</span>}
+                      </td>
                       <td className="py-1.5 pr-3 font-mono text-xs">{a.box3Code ?? <span className="text-neutral-400">（なし）</span>}</td>
                       <td className="py-1.5">
                         <input
                           value={codes[a.key] ?? ""}
                           onChange={(e) => setCodes({ ...codes, [a.key]: e.target.value })}
-                          aria-label={`${a.name} の部門コード`}
+                          aria-label={`${a.name} の部署コード`}
+                          disabled={skip.has(a.key)}
                           className={`${inputClass} w-32 font-mono uppercase ${a.codeGenerated ? "bg-amber-50" : ""}`}
                         />
                         {a.note && <p className="text-xs text-amber-800">{a.note}</p>}
@@ -484,7 +495,7 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
 
           {plan.changes.length > 0 && (
             <div>
-              <h3 className="text-xs font-bold">変更する部門（部門コードは変えません）</h3>
+              <h3 className="text-xs font-bold">変更する部署（部署コードは変えません）</h3>
               <table className="mt-1 w-full text-sm">
                 <tbody>
                   {plan.changes.map((c) => (
@@ -503,7 +514,7 @@ export function Box3SyncPanel({ enabled }: { enabled: boolean }) {
 
           {plan.missing.length > 0 && (
             <div>
-              <h3 className="text-xs font-bold">BoX3 にない部門</h3>
+              <h3 className="text-xs font-bold">BoX3 にない部署</h3>
               <p className="text-xs text-neutral-500">
                 削除はしません。文書と利用者はそのまま残りますが、利用者の追加・承認や書類の登録では選べなくなります。
               </p>

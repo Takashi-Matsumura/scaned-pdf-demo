@@ -8,7 +8,7 @@ import { searchDocuments, STATUS_LABEL } from "@/lib/docs/repository";
 const COLUMNS: Array<[string, (d: ReturnType<typeof searchDocuments>[number]) => string | number | null]> = [
   ["文書ID", (d) => documentCode(d.id)],
   ["状態", (d) => STATUS_LABEL[d.status]],
-  ["部門", (d) => d.department_name],
+  ["部署", (d) => d.department_name],
   ["書類種別", (d) => d.doc_type],
   ["件名", (d) => d.title],
   ["取引年月日", (d) => d.txn_date],

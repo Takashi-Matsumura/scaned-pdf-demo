@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   const auth = await requireApiUser(request, { mutating: true, roles: UPLOAD_ROLES });
   if (auth.error) return auth.error;
   if (!canUpload(auth.user)) {
-    return Response.json({ error: "部門が設定されていないため登録できません。管理者に連絡してください" }, { status: 403 });
+    return Response.json({ error: "部署が設定されていないため登録できません。管理者に連絡してください" }, { status: 403 });
   }
 
   // 本文を読み込む前にサイズを確かめる（巨大な本文でメモリを使い切らないため）

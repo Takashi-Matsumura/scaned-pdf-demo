@@ -34,15 +34,15 @@ export async function POST(request: Request) {
   const parsed = parseMetadata(body.metadata, todayJst());
   if (!parsed.ok) return Response.json({ error: "入力内容を確認してください", fields: parsed.errors }, { status: 400 });
   const m = parsed.value;
-  // 部門は本人の部門に限る（システム管理者は選べる）
+  // 部署は本人の部署に限る（システム管理者は選べる）
   if (user.role !== "admin" && m.departmentId !== user.departmentId) {
-    return Response.json({ error: "自部門の書類だけを登録できます", fields: { departmentId: "自部門を選んでください" } }, { status: 403 });
+    return Response.json({ error: "自部署の書類だけを登録できます", fields: { departmentId: "自部署を選んでください" } }, { status: 403 });
   }
   const dept = getDepartment(m.departmentId);
   if (!dept) {
-    return Response.json({ error: "部門が見つかりません", fields: { departmentId: "部門を選んでください" } }, { status: 400 });
+    return Response.json({ error: "部署が見つかりません", fields: { departmentId: "部署を選んでください" } }, { status: 400 });
   }
-  // 新しい書類は、BoX3 にない部門には登録できない
+  // 新しい書類は、BoX3 にない部署には登録できない
   const deptProblem = departmentChoiceProblem(dept, null);
   if (deptProblem) return Response.json({ error: deptProblem, fields: { departmentId: deptProblem } }, { status: 400 });
 

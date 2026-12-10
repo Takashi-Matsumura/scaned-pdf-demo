@@ -17,7 +17,8 @@ import {
   type FieldErrors,
 } from "@/lib/docs/metadata";
 import { buttonClass, Field, inputClass } from "./form-ui";
-import { selectableDepartments, type Department } from "@/lib/docs/departments";
+import type { Department } from "@/lib/docs/departments";
+import DepartmentOptions from "./department-options";
 
 export type FormValues = Record<keyof DocumentMetadata, string>;
 
@@ -172,7 +173,7 @@ export default function MetadataForm({
       <fieldset className="space-y-3">
         <legend className="mb-1 text-xs font-bold text-neutral-500">書類の情報</legend>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="部門" required error={errors.departmentId}>
+          <Field label="部署" required error={errors.departmentId}>
             <select
               value={v.departmentId}
               onChange={(e) => set("departmentId", e.target.value)}
@@ -181,12 +182,8 @@ export default function MetadataForm({
               required
             >
               <option value="">選んでください</option>
-              {/* BoX3 にない部門は新しく選べない（いまの部門だけは表示する） */}
-              {selectableDepartments(departments, initial.departmentId).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}（{d.code}）{d.box3Missing ? "・BoX3 にない" : ""}
-                </option>
-              ))}
+              {/* 本部ごとにまとめる。BoX3 にない部署は新しく選べない（いまの部署だけは表示する） */}
+              <DepartmentOptions departments={departments} selectable currentId={initial.departmentId} withCode />
             </select>
           </Field>
           <Field label="書類種別" required error={errors.docType}>

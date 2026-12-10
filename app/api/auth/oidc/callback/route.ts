@@ -14,7 +14,7 @@ type LinkedUser = { id: number; active: number; oidc_sub: string | null; pending
 const toLogin = (reason: string) => seeOther(`${APP_BASE_URL}/login?oidc=${reason}`);
 
 // BoX3 からの戻り先。本人を確かめ、このアプリの利用者に結び付けてログインさせる。
-// 登録されていない人は「承認待ち」（無効）で自動作成し、システム管理者が役割と部門を決めて承認するまではログインさせない。
+// 登録されていない人は「承認待ち」（無効）で自動作成し、システム管理者が役割と部署を決めて承認するまではログインさせない。
 export async function GET(request: Request) {
   const rejected = guardRequest(request, { mutating: false });
   if (rejected) return rejected;

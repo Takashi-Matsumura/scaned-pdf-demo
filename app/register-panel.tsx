@@ -10,7 +10,7 @@ import type { Department } from "@/lib/docs/departments";
 
 export type RegisterContext = {
   departments: Department[];
-  /** 本人の部門（システム管理者は null のことがある） */
+  /** 本人の部署（システム管理者は null のことがある） */
   userDepartmentId: number | null;
   canChooseDepartment: boolean;
   defaultRetentionYears: number;

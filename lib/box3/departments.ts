@@ -4,10 +4,12 @@ import { audit, db, nowIso, transaction } from "@/lib/db";
 import { DEPT_CODE_RE } from "@/lib/auth/admin";
 import { BOX3_API_TOKEN, BOX3_BASE_URL, BOX3_SYNC_ENABLED } from "@/lib/server/config";
 
-// BoX3 の組織階層（本部 → 部 → 課）のうち「部」を、このアプリの部門マスタとそろえる。
-// - 照合には box3_key を使う（BoX3 の API には ID がないため、code があれば code、なければ「本部名/部名」）
-// - 部門コードは確定した PDF の保存先のフォルダ名なので、既存の部門のコードは変えない
-// - BoX3 からなくなった部門は消さず box3_missing = 1 にし、新しく選ぶ候補から外す
+// BoX3 の組織階層（本部 → 部 → 課）のうち「部」を、このアプリの部署マスタとそろえる。
+// - 照合には box3_key を使う（BoX3 の API には ID がないため）。部の code は本部ごとの連番（01, 02 …）なので、
+//   「本部の code/部の code」で照合する。code がなければ本部名・部名を使う
+// - 部を持たない本部（事業部など）は、本部そのものを 1 つの部署として取り込む
+// - 部署コードは確定した PDF の保存先のフォルダ名なので、既存の部署のコードは変えない
+// - BoX3 からなくなった部署は消さず box3_missing = 1 にし、新しく選ぶ候補から外す
 // - API トークンはサーバの中だけで使い、ログやエラーメッセージに出さない
 
 const ENDPOINT = "/api/v1/organization/departments";
@@ -22,15 +24,31 @@ type Box3Response = {
   };
 };
 
-/** BoX3 の部（このアプリの部門の候補） */
-export type Box3Section = { key: string; code: string | null; name: string; parentName: string };
+/** BoX3 の部（このアプリの部署の候補） */
+export type Box3Section = {
+  key: string;
+  code: string | null;
+  name: string;
+  parentCode: string | null;
+  parentName: string;
+  /** 部を持たない本部を、そのまま部署として扱う */
+  isDivision?: boolean;
+};
 
 function text(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function sectionKey(code: string | null, parentName: string, name: string): string {
-  return code ? `code:${code}` : `name:${parentName}/${name}`;
+function sectionKey(code: string | null, parentCode: string | null, parentName: string, name: string): string {
+  if (code) return `code:${parentCode ?? `name:${parentName}`}/${code}`;
+  return `name:${parentName}/${name}`;
+}
+
+/** 部署コードの候補にする BoX3 の値。部の code は本部ごとの連番なので「本部の code-部の code」にする */
+function box3CodeOf(s: Box3Section): string | null {
+  if (s.isDivision) return s.parentCode;
+  if (!s.code) return null;
+  return s.parentCode ? `${s.parentCode}-${s.code}` : s.code;
 }
 
 /** BoX3 から部の一覧を取得する。失敗したら管理者向けの日本語メッセージで Box3Error を投げる */
@@ -79,11 +97,19 @@ export async function fetchBox3Sections(): Promise<{ organizationName: string; s
   const sections: Box3Section[] = [];
   for (const dept of Array.isArray(org.departments) ? org.departments : []) {
     const parentName = text(dept.name);
-    for (const sec of Array.isArray(dept.sections) ? dept.sections : []) {
+    const parentCode = text(dept.code) || null;
+    const secs = (Array.isArray(dept.sections) ? dept.sections : []).filter((sec) => text(sec.name));
+    if (secs.length === 0 && parentName) {
+      // 部を持たない本部：本部そのものを部署にする（照合値は部と重ならないよう div: を付ける）
+      const key = parentCode ? `div:${parentCode}` : `div:name:${parentName}`;
+      sections.push({ key, code: parentCode, name: parentName, parentCode, parentName, isDivision: true });
+      continue;
+    }
+    for (const sec of secs) {
       const name = text(sec.name);
       if (!name) continue;
       const code = text(sec.code) || null;
-      sections.push({ key: sectionKey(code, parentName, name), code, name, parentName });
+      sections.push({ key: sectionKey(code, parentCode, parentName, name), code, name, parentCode, parentName });
     }
   }
   return { organizationName: text(org.name), sections };
@@ -103,10 +129,12 @@ export type SyncAddition = {
   name: string;
   parentName: string;
   box3Code: string | null;
-  /** 部門コードの候補。codeGenerated なら自動で作った値なので、管理者が確かめて書き換える */
+  /** 部署コードの候補。codeGenerated なら自動で作った値なので、管理者が確かめて書き換える */
   proposedCode: string;
   codeGenerated: boolean;
   note: string | null;
+  /** 部を持たない本部を、そのまま部署にする */
+  isDivision: boolean;
 };
 export type SyncChange = {
   departmentId: number;
@@ -114,7 +142,7 @@ export type SyncChange = {
   key: string;
   before: { name: string; parentName: string | null };
   after: { name: string; parentName: string };
-  /** rename: 名前が変わった / parent: 本部が変わった / restore: BoX3 に戻った / link: 手動で作った部門を BoX3 と結び付ける */
+  /** rename: 名前が変わった / parent: 本部が変わった / restore: BoX3 に戻った / link: 手動で作った部署を BoX3 と結び付ける */
   kinds: Array<"rename" | "parent" | "restore" | "link">;
 };
 export type SyncMissing = { departmentId: number; code: string; name: string; parentName: string | null };
@@ -131,7 +159,7 @@ export type SyncPlan = {
   fingerprint: string;
 };
 
-/** BoX3 の部の一覧と、このアプリの部門を突き合わせて、反映する内容を作る（まだ何も書き込まない） */
+/** BoX3 の部の一覧と、このアプリの部署を突き合わせて、反映する内容を作る（まだ何も書き込まない） */
 export function buildSyncPlan(organizationName: string, sections: Box3Section[]): SyncPlan {
   const depts = db()
     .prepare("SELECT id, code, name, box3_key, box3_parent_name, box3_missing FROM departments ORDER BY code")
@@ -154,8 +182,8 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
       plan.skipped.push({
         name: s.name,
         parentName: s.parentName,
-        box3Code: s.code,
-        reason: s.code ? `BoX3 に code「${s.code}」の部が複数あります` : "BoX3 に同じ本部・同じ名前の部が複数あります",
+        box3Code: box3CodeOf(s),
+        reason: box3CodeOf(s) ? `BoX3 に code「${box3CodeOf(s)}」の部が複数あります` : "BoX3 に同じ本部・同じ名前の部が複数あります",
       });
       continue;
     }
@@ -170,8 +198,8 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
       else plan.changes.push(change(linked, s, kinds));
       continue;
     }
-    // 手動で作った（BoX3 と結び付いていない）部門で、コードが同じものは同じ部門とみなして結び付ける
-    const upper = s.code?.toUpperCase() ?? null;
+    // 手動で作った（BoX3 と結び付いていない）部署で、コードが同じものは同じ部署とみなして結び付ける
+    const upper = box3CodeOf(s)?.toUpperCase() ?? null;
     const manual = upper ? byCode.get(upper) : undefined;
     if (manual && !manual.box3_key && !linkedNow.has(manual.id)) {
       linkedNow.add(manual.id);
@@ -183,7 +211,7 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
     pendingAdds.push(s);
   }
 
-  // 追加する部門のコード：BoX3 の code が形式に合い、まだ使われていなければ大文字にしてそのまま使う。
+  // 追加する部署のコード：BoX3 の code が形式に合い、まだ使われていなければ大文字にしてそのまま使う。
   // 空・形式違い・重複なら BX001 から順に候補を作る（反映前に管理者が書き換えられる）
   let seq = 1;
   const nextGenerated = () => {
@@ -193,28 +221,30 @@ export function buildSyncPlan(organizationName: string, sections: Box3Section[])
     return c;
   };
   for (const s of pendingAdds) {
-    const upper = s.code?.toUpperCase() ?? "";
+    const box3Code = box3CodeOf(s);
+    const upper = box3Code?.toUpperCase() ?? "";
     let proposedCode: string;
     let note: string | null = null;
     if (upper && DEPT_CODE_RE.test(upper) && !usedCodes.has(upper)) {
       proposedCode = upper;
     } else {
       proposedCode = nextGenerated();
-      note = !s.code
+      note = !box3Code
         ? "BoX3 に code がありません"
         : !DEPT_CODE_RE.test(upper)
-          ? `BoX3 の code「${s.code}」は部門コードの形式に合いません`
-          : `code「${upper}」はほかの部門で使われています`;
+          ? `BoX3 の code「${box3Code}」は部署コードの形式に合いません`
+          : `code「${upper}」はほかの部署で使われています`;
     }
     usedCodes.add(proposedCode);
     plan.additions.push({
       key: s.key,
       name: s.name,
       parentName: s.parentName,
-      box3Code: s.code,
+      box3Code,
       proposedCode,
       codeGenerated: note !== null,
       note,
+      isDivision: s.isDivision === true,
     });
   }
 
@@ -245,31 +275,34 @@ export type ApplyResult =
 
 /**
  * 確認した内容を反映する。BoX3 から取り直して作った内容が、確認したもの（fingerprint）と違えば反映しない。
- * codes は追加する部門のコード（照合値 → コード）。管理者が書き換えた値を受け取る
+ * codes は追加する部署のコード（照合値 → コード）。管理者が書き換えた値を受け取る
  */
-export async function applySync(actorId: number, fingerprint: unknown, codesRaw: unknown): Promise<ApplyResult> {
+export async function applySync(actorId: number, fingerprint: unknown, codesRaw: unknown, skipRaw: unknown = []): Promise<ApplyResult> {
   const { organizationName, sections } = await fetchBox3Sections();
   const plan = buildSyncPlan(organizationName, sections);
   if (typeof fingerprint !== "string" || fingerprint !== plan.fingerprint) {
-    return { ok: false, stale: true, error: "確認したあとに BoX3 またはこのアプリの部門が変わりました。もう一度「BoX3 から同期」で確認してください" };
+    return { ok: false, stale: true, error: "確認したあとに BoX3 またはこのアプリの部署が変わりました。もう一度「BoX3 から同期」で確認してください" };
   }
   const codes = (codesRaw && typeof codesRaw === "object" ? codesRaw : {}) as Record<string, unknown>;
+  // 管理者が「取り込む」を外した追加は、今回は取り込まない（次の同期でまた候補に出る）
+  const skip = new Set(Array.isArray(skipRaw) ? skipRaw.filter((k): k is string => typeof k === "string") : []);
+  const additions = plan.additions.filter((a) => !skip.has(a.key));
 
-  // 追加する部門のコードを確かめる（形式・既存の部門と重複しない・追加するもの同士で重複しない）
+  // 追加する部署のコードを確かめる（形式・既存の部署と重複しない・追加するもの同士で重複しない）
   const existing = new Set((db().prepare("SELECT code FROM departments").all() as Array<{ code: string }>).map((r) => r.code));
   const chosen = new Map<string, string>();
   const codeErrors: Record<string, string> = {};
   const taken = new Map<string, string>();
-  for (const a of plan.additions) {
+  for (const a of additions) {
     const raw = codes[a.key];
     const code = (typeof raw === "string" ? raw : a.proposedCode).trim().toUpperCase();
     if (!DEPT_CODE_RE.test(code)) codeErrors[a.key] = "英大文字・数字・「-」「_」の 20 文字以内にしてください";
-    else if (existing.has(code)) codeErrors[a.key] = "ほかの部門で使われています";
-    else if (taken.has(code)) codeErrors[a.key] = "追加するほかの部門と重なっています";
+    else if (existing.has(code)) codeErrors[a.key] = "ほかの部署で使われています";
+    else if (taken.has(code)) codeErrors[a.key] = "追加するほかの部署と重なっています";
     else taken.set(code, a.key);
     chosen.set(a.key, code);
   }
-  if (Object.keys(codeErrors).length > 0) return { ok: false, error: "部門コードを確認してください", codeErrors };
+  if (Object.keys(codeErrors).length > 0) return { ok: false, error: "部署コードを確認してください", codeErrors };
 
   const now = nowIso();
   transaction(() => {
@@ -277,24 +310,25 @@ export async function applySync(actorId: number, fingerprint: unknown, codesRaw:
     const insert = d.prepare(
       "INSERT INTO departments (code, name, created_at, box3_key, box3_parent_name, box3_missing, box3_synced_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
     );
-    for (const a of plan.additions) insert.run(chosen.get(a.key) as string, a.name, now, a.key, a.parentName, now);
+    for (const a of additions) insert.run(chosen.get(a.key) as string, a.name, now, a.key, a.parentName, now);
     const update = d.prepare(
       "UPDATE departments SET name = ?, box3_key = ?, box3_parent_name = ?, box3_missing = 0, box3_synced_at = ? WHERE id = ?",
     );
     for (const c of plan.changes) update.run(c.after.name, c.key, c.after.parentName, now, c.departmentId);
     const markMissing = d.prepare("UPDATE departments SET box3_missing = 1, box3_synced_at = ? WHERE id = ?");
     for (const m of plan.missing) markMissing.run(now, m.departmentId);
-    // 変わらなかった部門も、同期した日時だけ更新する
+    // 変わらなかった部署も、同期した日時だけ更新する
     d.prepare("UPDATE departments SET box3_synced_at = ? WHERE box3_key IS NOT NULL AND box3_missing = 0").run(now);
 
     audit("departments_synced", actorId, null, {
       organizationName,
-      added: plan.additions.map((a) => ({ code: chosen.get(a.key), name: a.name, parentName: a.parentName, box3Code: a.box3Code })),
+      added: additions.map((a) => ({ code: chosen.get(a.key), name: a.name, parentName: a.parentName, box3Code: a.box3Code })),
       changed: plan.changes.map((c) => ({ code: c.code, kinds: c.kinds, before: c.before, after: c.after })),
       missing: plan.missing.map((m) => ({ code: m.code, name: m.name })),
       skipped: plan.skipped.length,
+      notImported: plan.additions.filter((a) => skip.has(a.key)).map((a) => a.name),
       unchanged: plan.unchanged,
     });
   });
-  return { ok: true, added: plan.additions.length, changed: plan.changes.length, missing: plan.missing.length };
+  return { ok: true, added: additions.length, changed: plan.changes.length, missing: plan.missing.length };
 }
