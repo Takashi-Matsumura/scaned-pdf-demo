@@ -14,28 +14,51 @@ type Entry =
   | { key: string; fileName: string; state: "failed"; error: string }
   | { key: string; fileName: string; state: "tracking"; job: Job | null; id: string };
 
-const VERDICT_LABEL: Record<Verdict, string> = {
+/** 画面に出す判定。「要確認」の指摘をすべて目視で確認したら reviewed（問題なし）として表示する */
+type Shown = Verdict | "reviewed";
+
+const VERDICT_LABEL: Record<Shown, string> = {
   pending: "判定中",
   ok: "OK",
   warn: "要確認",
   ng: "再スキャン",
+  reviewed: "問題なし",
 };
 
-const VERDICT_STYLE: Record<Verdict, string> = {
+const VERDICT_STYLE: Record<Shown, string> = {
   pending: "bg-neutral-200 text-neutral-700",
   ok: "bg-emerald-100 text-emerald-800",
   warn: "bg-amber-100 text-amber-900",
   ng: "bg-red-600 text-white",
+  reviewed: "bg-emerald-100 text-emerald-800",
 };
 
-const BORDER_STYLE: Record<Verdict, string> = {
+const BORDER_STYLE: Record<Shown, string> = {
   pending: "border-neutral-300",
   ok: "border-emerald-400",
   warn: "border-amber-400",
   ng: "border-red-500",
+  reviewed: "border-emerald-400",
 };
 
-function Badge({ verdict }: { verdict: Verdict }) {
+/** ページの「要確認」の指摘のキー */
+function pageReviewKeys(page: PageResult): string[] {
+  return page.issues.flatMap((issue, i) => (issue.severity === "warn" ? [reviewKey(page.page, i, issue)] : []));
+}
+
+function shownPageVerdict(page: PageResult, reviewed: Set<string>): Shown {
+  if (page.verdict !== "warn") return page.verdict;
+  const keys = pageReviewKeys(page);
+  return keys.length > 0 && keys.every((k) => reviewed.has(k)) ? "reviewed" : "warn";
+}
+
+function shownJobVerdict(job: Job, reviewed: Set<string>): Shown {
+  if (job.verdict !== "warn" || job.status !== "done") return job.verdict;
+  const items = reviewItems(job);
+  return items.length > 0 && items.every((it) => reviewed.has(it.key)) ? "reviewed" : "warn";
+}
+
+function Badge({ verdict }: { verdict: Shown }) {
   return (
     <span className={`inline-block shrink-0 rounded px-2 py-0.5 text-xs font-bold ${VERDICT_STYLE[verdict]}`}>
       {VERDICT_LABEL[verdict]}
@@ -198,7 +221,11 @@ export default function ScanChecker({ registerContext }: { registerContext: Regi
                 : "border-neutral-300 bg-neutral-50 hover:bg-white"
             }`}
           >
-            <Badge verdict={entryVerdict(e)} />
+            <Badge
+              verdict={
+                e.state === "tracking" && e.job ? shownJobVerdict(e.job, new Set(reviews[e.key] ?? [])) : entryVerdict(e)
+              }
+            />
             <span className="truncate">{e.fileName}</span>
           </button>
         ))}
@@ -300,7 +327,7 @@ function Workspace({
             page={page}
             pageCount={pages.length}
             onGo={(n) => goTo(Math.min(pages.length, Math.max(1, n)))}
-            badge={(v) => <Badge verdict={v} />}
+            badge={() => <Badge verdict={shownPageVerdict(page, reviewed)} />}
           />
         )}
 
@@ -311,14 +338,14 @@ function Workspace({
               <button
                 type="button"
                 onClick={() => goTo(p.page)}
-                className={`relative block w-16 overflow-hidden rounded border-2 ${BORDER_STYLE[p.verdict]} ${
+                className={`relative block w-16 overflow-hidden rounded border-2 ${BORDER_STYLE[shownPageVerdict(p, reviewed)]} ${
                   p.page === page?.page ? "ring-2 ring-sky-500 ring-offset-1" : ""
                 }`}
-                aria-label={`${p.page} 枚目（${VERDICT_LABEL[p.verdict]}）`}
+                aria-label={`${p.page} 枚目（${VERDICT_LABEL[shownPageVerdict(p, reviewed)]}）`}
               >
                 <PageImage jobId={entry.id} page={p} showRegions={false} />
                 <span
-                  className={`absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold ${VERDICT_STYLE[p.verdict]}`}
+                  className={`absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold ${VERDICT_STYLE[shownPageVerdict(p, reviewed)]}`}
                 >
                   {p.page}
                 </span>
@@ -360,7 +387,7 @@ function Workspace({
               <PageDetail page={page} reviewed={reviewed} onToggleReview={onToggleReview} />
             </div>
           )}
-          <PageList pages={pages} current={page?.page ?? 0} onSelect={goTo} reviewed={reviewed} />
+          <PageList pages={pages} current={page?.page ?? 0} onSelect={goTo} reviewed={reviewed} onToggleReview={onToggleReview} />
         </aside>
       )}
     </div>
@@ -399,9 +426,9 @@ function ResultSummary({
   const docNg = job.documentIssues.filter((i) => i.severity === "ng");
 
   return (
-    <section className={`rounded-lg border-2 bg-white p-4 ${BORDER_STYLE[job.verdict]}`}>
+    <section className={`rounded-lg border-2 bg-white p-4 ${BORDER_STYLE[shownJobVerdict(job, reviewed)]}`}>
       <div className="flex items-center gap-2">
-        <Badge verdict={job.verdict} />
+        <Badge verdict={shownJobVerdict(job, reviewed)} />
         <h2 className="truncate font-semibold" title={fileName}>
           {fileName}
         </h2>
@@ -487,7 +514,7 @@ function RegisterCallout({
           </p>
           {left.length > 0 && (
             <p className="mt-1 text-xs">
-              「要確認」の指摘を画像で確かめ、問題がなければ各指摘の「目視で確認した」にチェックを入れてください。すべて確認すると申請できます。
+              「要確認」のページを画像で確かめ、問題がなければ「全ページ」の一覧でそのページの前のチェックを入れてください（指摘ごとにもチェックできます）。すべて確認すると申請できます。
               {leftPages.length > 0 && (
                 <span className="mt-1 block">
                   未確認：
@@ -542,7 +569,7 @@ function PageDetail({
     <section className="rounded-lg border border-neutral-300 bg-white p-4 text-sm">
       <div className="flex items-center gap-2">
         <h3 className="font-bold">{page.page} 枚目の指摘</h3>
-        <Badge verdict={page.verdict} />
+        <Badge verdict={shownPageVerdict(page, reviewed)} />
       </div>
       {page.vlm?.pageNumberText && (
         <p className="mt-1 text-xs text-neutral-500">読み取ったページ番号：{page.vlm.pageNumberText}</p>
@@ -570,34 +597,57 @@ function PageList({
   current,
   onSelect,
   reviewed,
+  onToggleReview,
 }: {
   pages: PageResult[];
   current: number;
   onSelect: (n: number) => void;
   reviewed: Set<string>;
+  onToggleReview: (key: string, on: boolean) => void;
 }) {
   return (
     <section className="flex min-h-48 flex-col rounded-lg border border-neutral-300 bg-white p-2 text-sm md:min-h-0 md:flex-1">
       <h3 className="shrink-0 px-2 py-1 text-xs font-bold text-neutral-500">全ページ（PageUp / PageDown で移動）</h3>
       <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {pages.map((p) => (
-          <li key={p.page}>
-            <button
-              type="button"
-              onClick={() => onSelect(p.page)}
-              className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left ${
-                p.page === current ? "bg-sky-50" : "hover:bg-neutral-50"
-              }`}
-            >
-              <span className="w-12 shrink-0 tabular-nums">{p.page} 枚目</span>
-              <Badge verdict={p.verdict} />
-              <span className="truncate text-xs text-neutral-600">
-                {p.issues.length === 0 ? (p.stage === "done" ? "問題なし" : "") : `${p.issues.length} 件の指摘`}
+        {pages.map((p) => {
+          const keys = pageReviewKeys(p);
+          const done = keys.filter((k) => reviewed.has(k)).length;
+          const shown = shownPageVerdict(p, reviewed);
+          return (
+            <li key={p.page} className={`flex items-center rounded ${p.page === current ? "bg-sky-50" : "hover:bg-neutral-50"}`}>
+              {/* 「要確認」のページは、目視で確かめたらチェックする（そのページの指摘をすべて確認済みにする） */}
+              <span className="flex w-7 shrink-0 justify-center">
+                {keys.length > 0 && (
+                  <input
+                    type="checkbox"
+                    aria-label={`${p.page} 枚目を目視で確認した`}
+                    title="目視で確認した（問題なし）"
+                    checked={done === keys.length}
+                    ref={(el) => {
+                      if (el) el.indeterminate = done > 0 && done < keys.length;
+                    }}
+                    onChange={(e) => {
+                      for (const k of keys) onToggleReview(k, e.target.checked);
+                    }}
+                  />
+                )}
               </span>
-              <ReviewMark page={p} reviewed={reviewed} />
-            </button>
-          </li>
-        ))}
+              <button type="button" onClick={() => onSelect(p.page)} className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-2 text-left">
+                <span className="w-12 shrink-0 tabular-nums">{p.page} 枚目</span>
+                <Badge verdict={shown} />
+                <span className="truncate text-xs text-neutral-600">
+                  {shown === "reviewed"
+                    ? "目視で確認済み"
+                    : p.issues.length === 0
+                      ? p.stage === "done"
+                        ? "問題なし"
+                        : ""
+                      : `${p.issues.length} 件の指摘`}
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -648,14 +698,3 @@ function IssueList({
   );
 }
 
-/** ページ一覧に出す、要確認の指摘の確認状況 */
-function ReviewMark({ page, reviewed }: { page: PageResult; reviewed: Set<string> }) {
-  const keys = page.issues.flatMap((issue, i) => (issue.severity === "warn" ? [reviewKey(page.page, i, issue)] : []));
-  if (keys.length === 0) return null;
-  const done = keys.filter((k) => reviewed.has(k)).length;
-  return (
-    <span className={`ml-auto shrink-0 text-xs ${done === keys.length ? "text-emerald-700" : "text-amber-700"}`}>
-      {done === keys.length ? "✓ 確認済み" : `未確認 ${keys.length - done}`}
-    </span>
-  );
-}
