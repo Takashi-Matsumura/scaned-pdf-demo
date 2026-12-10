@@ -5,6 +5,7 @@ import { ALL_DEPARTMENT_ROLES } from "@/lib/auth/roles";
 import { DOC_TYPES, documentCode } from "@/lib/docs/metadata";
 import { parseFilters, type RawParams } from "@/lib/docs/filters";
 import { listDepartments, searchDocuments } from "@/lib/docs/repository";
+import DepartmentOptions from "../department-options";
 import StatusBadge from "./status-badge";
 import AppHeader from "../app-header";
 import { buttonClass, Field, inputClass, Loading, subButtonClass } from "../form-ui";
@@ -85,11 +86,7 @@ async function Content({ searchParams }: { searchParams: Promise<RawParams> }) {
           <Field label="部門">
             <select name="department" defaultValue={filters.departmentId ?? ""} className={inputClass}>
               <option value="">すべて</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+              <DepartmentOptions departments={departments} />
             </select>
           </Field>
           <div className="grid grid-cols-2 gap-2">

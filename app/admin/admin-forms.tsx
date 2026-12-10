@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ROLE_LABEL, ROLES, type Role } from "@/lib/auth/roles";
 import { buttonClass, Field, inputClass, subButtonClass } from "../form-ui";
-import { selectableDepartments, type Department } from "@/lib/docs/departments";
+import type { Department } from "@/lib/docs/departments";
+import DepartmentOptions from "../department-options";
 import type { SyncChange, SyncPlan } from "@/lib/box3/departments";
 
 
@@ -117,11 +118,7 @@ export function UserForm({ departments }: { departments: Department[] }) {
         <Field label="部門" className="w-40">
           <select name="departmentId" defaultValue="" className={inputClass}>
             <option value="">（なし）</option>
-            {selectableDepartments(departments).map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
+            <DepartmentOptions departments={departments} selectable />
           </select>
         </Field>
         <button type="submit" className={buttonClass}>
@@ -165,12 +162,7 @@ export function UserRowControls({
         </select>
         <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`}>
           <option value="">（なし）</option>
-          {selectableDepartments(departments, user.departmentId).map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.box3Missing ? "（BoX3 にない）" : ""}
-            </option>
-          ))}
+          <DepartmentOptions departments={departments} selectable currentId={user.departmentId} />
         </select>
         <input
           type="email"
@@ -277,11 +269,7 @@ export function PendingUserControls({ userId, departments }: { userId: number; d
         </select>
         <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className={`${inputClass} w-36`} aria-label="部門">
           <option value="">（なし）</option>
-          {selectableDepartments(departments).map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
+          <DepartmentOptions departments={departments} selectable />
         </select>
         <button
           type="button"
