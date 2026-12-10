@@ -49,14 +49,14 @@ function emailTaken(email: string | null, exceptUserId: number | null): boolean 
   return Boolean(db().prepare("SELECT 1 FROM users WHERE email = ? AND id IS NOT ?").get(email, exceptUserId));
 }
 
-/** 部門コード。確定した PDF の保存先のフォルダ名になる */
+/** 部署コード。確定した PDF の保存先のフォルダ名になる */
 export const DEPT_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,19}$/;
 
 export type UserInput = { role: Role; departmentId: number | null };
 
 /**
- * 役割と部門の組み合わせを確かめる（システム管理者と閲覧者以外は部門が必須）。
- * BoX3 にない部門は新しく選べない（currentDepartmentId と同じ＝いまの部門のままなら可）
+ * 役割と部署の組み合わせを確かめる（システム管理者と閲覧者以外は部署が必須）。
+ * BoX3 にない部署は新しく選べない（currentDepartmentId と同じ＝いまの部署のままなら可）
  */
 export function validateRoleDepartment(
   input: { role?: unknown; departmentId?: unknown },
@@ -70,10 +70,10 @@ export function validateRoleDepartment(
     const dept = Number.isInteger(departmentId)
       ? (db().prepare("SELECT name, box3_missing FROM departments WHERE id = ?").get(departmentId) as { name: string; box3_missing: number } | undefined)
       : undefined;
-    if (!dept) return "部門が見つかりません";
-    if (dept.box3_missing === 1 && departmentId !== currentDepartmentId) return `部門「${dept.name}」は BoX3 にないため、新しく選べません`;
+    if (!dept) return "部署が見つかりません";
+    if (dept.box3_missing === 1 && departmentId !== currentDepartmentId) return `部署「${dept.name}」は BoX3 にないため、新しく選べません`;
   } else if (role !== "admin" && role !== "viewer") {
-    return "この役割には部門が必要です";
+    return "この役割には部署が必要です";
   }
   return { role, departmentId };
 }
@@ -81,9 +81,9 @@ export function validateRoleDepartment(
 export function createDepartment(actorId: number, codeRaw: unknown, nameRaw: unknown): string | null {
   const code = typeof codeRaw === "string" ? codeRaw.trim().toUpperCase() : "";
   const name = typeof nameRaw === "string" ? nameRaw.trim().slice(0, 50) : "";
-  if (!DEPT_CODE_RE.test(code)) return "部門コードは英大文字・数字・「-」「_」の 20 文字以内にしてください（保存先のフォルダ名になります）";
-  if (!name) return "部門名を入力してください";
-  if (db().prepare("SELECT 1 FROM departments WHERE code = ?").get(code)) return "その部門コードはすでに使われています";
+  if (!DEPT_CODE_RE.test(code)) return "部署コードは英大文字・数字・「-」「_」の 20 文字以内にしてください（保存先のフォルダ名になります）";
+  if (!name) return "部署名を入力してください";
+  if (db().prepare("SELECT 1 FROM departments WHERE code = ?").get(code)) return "その部署コードはすでに使われています";
   const r = db().prepare("INSERT INTO departments (code, name, created_at) VALUES (?, ?, ?)").run(code, name, nowIso());
   audit("department_created", actorId, null, { departmentId: Number(r.lastInsertRowid), code, name });
   return null;
@@ -195,7 +195,7 @@ function uniqueLoginId(email: string | null, sub: string): string {
 
 /**
  * BoX3 で本人確認できたが、このアプリに登録されていない人を「承認待ち」（無効）で作る。
- * 役割と部門はシステム管理者が承認するときに決める。パスワードは誰も知らない値にする（BoX3 でだけログインする）。
+ * 役割と部署はシステム管理者が承認するときに決める。パスワードは誰も知らない値にする（BoX3 でだけログインする）。
  * 作成した（またはすでにあった）利用者の id を返す
  */
 export async function createPendingOidcUser(identity: {

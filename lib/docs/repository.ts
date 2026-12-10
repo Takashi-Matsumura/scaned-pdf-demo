@@ -41,9 +41,9 @@ export function getDepartment(id: number): Department | undefined {
   return row ? toDepartment(row) : undefined;
 }
 
-/** BoX3 にない部門を新しく選んだときのエラー文。選べるなら null（いまの部門のままなら BoX3 になくても可） */
+/** BoX3 にない部署を新しく選んだときのエラー文。選べるなら null（いまの部署のままなら BoX3 になくても可） */
 export function departmentChoiceProblem(dept: Department, currentId: number | null): string | null {
-  if (dept.box3Missing && dept.id !== currentId) return `部門「${dept.name}」は BoX3 にないため、新しく選べません`;
+  if (dept.box3Missing && dept.id !== currentId) return `部署「${dept.name}」は BoX3 にないため、新しく選べません`;
   return null;
 }
 
@@ -57,7 +57,7 @@ export const STATUS_LABEL: Record<DocumentStatus, string> = {
   disposed: "廃棄済み",
 };
 
-/** 確定して管理下に入った文書（全部門から閲覧できる） */
+/** 確定して管理下に入った文書（全部署から閲覧できる） */
 export const MANAGED_STATUSES: DocumentStatus[] = ["registered", "deleted", "disposed"];
 
 export type DocumentRow = {
@@ -139,8 +139,8 @@ export function getDocument(id: number): DocumentRow | undefined {
 }
 
 /**
- * 閲覧できるか。確定して管理下に入った文書は全部門から見られる。
- * 確認待ち・差し戻しは自部門（と全部門を見られる役割）だけ。
+ * 閲覧できるか。確定して管理下に入った文書は全部署から見られる。
+ * 確認待ち・差し戻しは自部署（と全部署を見られる役割）だけ。
  */
 export function canViewDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id" | "status">): boolean {
   return (
@@ -150,12 +150,12 @@ export function canViewDocument(user: CurrentUser, doc: Pick<DocumentRow, "depar
   );
 }
 
-/** 文書の訂正・削除・廃棄の申請ができるか（自部門の部門管理者とシステム管理者） */
+/** 文書の訂正・削除・廃棄の申請ができるか（自部署の部署管理者とシステム管理者） */
 export function canManageDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id">): boolean {
   return user.role === "admin" || (user.role === "dept_admin" && doc.department_id === user.departmentId);
 }
 
-/** 自部門の文書に対する作業（原本の廃棄の記録・関連文書のひも付け）ができるか */
+/** 自部署の文書に対する作業（原本の廃棄の記録・関連文書のひも付け）ができるか */
 export function canWorkOnDocument(user: CurrentUser, doc: Pick<DocumentRow, "department_id">): boolean {
   return user.role === "admin" || (user.role !== "viewer" && doc.department_id === user.departmentId);
 }
@@ -163,8 +163,8 @@ export function canWorkOnDocument(user: CurrentUser, doc: Pick<DocumentRow, "dep
 /** 確定・差し戻しできるか。登録を申請した本人は確定できない（二人の目で確かめる） */
 export function confirmBlocker(user: CurrentUser, doc: DocumentRow): string | null {
   if (doc.status !== "pending") return "確認待ちの文書ではありません";
-  if (!CONFIRM_ROLES.includes(user.role)) return "確定・差し戻しは確認者・部門管理者・システム管理者が行います";
-  if (user.role !== "admin" && doc.department_id !== user.departmentId) return "他部門の文書は確定できません";
+  if (!CONFIRM_ROLES.includes(user.role)) return "確定・差し戻しは確認者・部署管理者・システム管理者が行います";
+  if (user.role !== "admin" && doc.department_id !== user.departmentId) return "他部署の文書は確定できません";
   if (doc.registered_by === user.id) return "登録を申請した本人は確定できません。別の確認者に依頼してください";
   return null;
 }
@@ -361,7 +361,7 @@ export function diffMetadata(doc: DocumentRow, m: DocumentMetadata) {
   return changes;
 }
 
-/** 文書の保存先（ルートからの相対パス）。部門コード/取引年/ファイル名 */
+/** 文書の保存先（ルートからの相対パス）。部署コード/取引年/ファイル名 */
 export function relativePathFor(dept: Department, id: number, m: DocumentMetadata): { rel: string; fileName: string } {
   const fileName = buildFileName(id, m);
   return { rel: path.join(dept.code, m.txnDate.slice(0, 4), fileName), fileName };
@@ -377,10 +377,10 @@ export async function confirmDocument(user: CurrentUser, id: number, m: Document
   const blocker = confirmBlocker(user, doc);
   if (blocker) throw new UserError(blocker, 403);
   if (m.departmentId !== doc.department_id && user.role !== "admin") {
-    throw new UserError("部門の変更はシステム管理者だけが行えます", 403);
+    throw new UserError("部署の変更はシステム管理者だけが行えます", 403);
   }
   const dept = getDepartment(m.departmentId);
-  if (!dept) throw new UserError("部門が見つかりません", 400);
+  if (!dept) throw new UserError("部署が見つかりません", 400);
   const deptProblem = departmentChoiceProblem(dept, doc.department_id);
   if (deptProblem) throw new UserError(deptProblem, 400);
 
@@ -524,7 +524,7 @@ export function searchDocuments(user: CurrentUser, f: SearchFilters, limit = 500
   const where: string[] = [];
   const params: Array<string | number> = [];
   if (!ALL_DEPARTMENT_ROLES.includes(user.role)) {
-    // 確認待ち・差し戻しは自部門のものだけ
+    // 確認待ち・差し戻しは自部署のものだけ
     where.push(`(doc.status IN (${MANAGED_STATUSES.map(() => "?").join(", ")}) OR doc.department_id = ?)`);
     params.push(...MANAGED_STATUSES, user.departmentId ?? -1);
   }

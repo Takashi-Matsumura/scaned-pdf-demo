@@ -37,8 +37,8 @@ const ACTION_LABEL: Record<string, string> = {
   user_created: "利用者を作成",
   user_updated: "利用者を変更",
   password_reset: "パスワードを再発行",
-  department_created: "部門を作成",
-  departments_synced: "BoX3 から部門を同期",
+  department_created: "部署を作成",
+  departments_synced: "BoX3 から部署を同期",
   document_registered: "登録を申請",
   document_confirmed: "登録を確定",
   document_rejected: "差し戻し",
@@ -104,15 +104,15 @@ async function Content() {
         </section>
 
         <section className="rounded-lg border border-neutral-300 bg-white p-4">
-          <h2 className="font-bold">部門</h2>
+          <h2 className="font-bold">部署</h2>
           <p className="mt-1 text-xs text-neutral-500">
-            部門コードは保存先のフォルダ名になります（{settings.documentRoot}/部門コード/年/）。作成後は変更できません。
+            部署コードは保存先のフォルダ名になります（{settings.documentRoot}/部署コード/年/）。作成後は変更できません。
           </p>
           <Box3SyncPanel enabled={BOX3_SYNC_ENABLED} />
-          {/* 部門が多いので、BoX3 の本部ごとに折りたたむ。BoX3 にない部門がある本部は開いておく */}
+          {/* 部署が多いので、BoX3 の本部ごとに折りたたむ。BoX3 にない部署がある本部は開いておく */}
           <p className="mt-3 text-xs text-neutral-500">
-            全 {departments.length} 部門
-            {missingCount > 0 && <span className="ml-1 text-amber-700">（うち BoX3 にない {missingCount} 部門）</span>}
+            全 {departments.length} 部署
+            {missingCount > 0 && <span className="ml-1 text-amber-700">（うち BoX3 にない {missingCount} 部署）</span>}
           </p>
           <div className="mt-1 divide-y divide-neutral-100 border-y border-neutral-100">
             {groupDepartments(departments).map((g) => {
@@ -121,7 +121,7 @@ async function Content() {
                 <details key={g.label} open={missing > 0} className="py-1">
                   <summary className="cursor-pointer py-1 text-sm">
                     <span className="font-semibold">{g.label}</span>
-                    <span className="ml-2 text-xs text-neutral-500">{g.departments.length} 部門</span>
+                    <span className="ml-2 text-xs text-neutral-500">{g.departments.length} 部署</span>
                     {missing > 0 && <span className="ml-2 text-xs text-amber-700">BoX3 にない {missing}</span>}
                   </summary>
                   <table className="mb-1 ml-4 w-[calc(100%-1rem)] text-sm">
@@ -166,7 +166,7 @@ async function Content() {
           <section className="rounded-lg border border-amber-300 bg-amber-50 p-4 xl:col-span-2">
             <h2 className="font-bold">承認待ちの利用者（{pending.length} 人）</h2>
             <p className="mt-1 text-xs text-neutral-600">
-              BoX3 でログインしたが、このアプリに登録されていなかった人です。役割と部門を決めて承認すると使えるようになります。
+              BoX3 でログインしたが、このアプリに登録されていなかった人です。役割と部署を決めて承認すると使えるようになります。
             </p>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-sm">
@@ -176,7 +176,7 @@ async function Content() {
                     <th className="py-1 pr-3">氏名</th>
                     <th className="py-1 pr-3">メールアドレス</th>
                     <th className="py-1 pr-3">ログイン ID</th>
-                    <th className="py-1">役割・部門</th>
+                    <th className="py-1">役割・部署</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -205,7 +205,7 @@ async function Content() {
                 <tr>
                   <th className="py-1 pr-3">ログイン ID</th>
                   <th className="py-1 pr-3">氏名</th>
-                  <th className="py-1">役割・部門・BoX3 用メールアドレス・状態</th>
+                  <th className="py-1">役割・部署・BoX3 用メールアドレス・状態</th>
                 </tr>
               </thead>
               <tbody>

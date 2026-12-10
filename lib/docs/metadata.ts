@@ -22,7 +22,7 @@ export type Confidentiality = (typeof CONFIDENTIALITY)[number];
 export const AUTO_RENEWAL = { unknown: "不明", yes: "あり", no: "なし" } as const;
 export type AutoRenewal = keyof typeof AUTO_RENEWAL;
 
-/** 紙の原本は、スキャンした部門が確定後に廃棄する（「廃棄予定」が既定） */
+/** 紙の原本は、スキャンした部署が確定後に廃棄する（「廃棄予定」が既定） */
 export const PAPER_DISPOSITION = ["廃棄予定", "保管", "未定"] as const;
 export type PaperDisposition = (typeof PAPER_DISPOSITION)[number];
 
@@ -50,7 +50,7 @@ export type DocumentMetadata = {
 export type FieldErrors = Partial<Record<keyof DocumentMetadata, string>>;
 
 export const FIELD_LABEL: Record<keyof DocumentMetadata, string> = {
-  departmentId: "部門",
+  departmentId: "部署",
   docType: "書類種別",
   title: "件名",
   txnDate: "取引年月日",
@@ -106,7 +106,7 @@ export function parseMetadata(
   const errors: FieldErrors = {};
 
   const departmentId = Number(o.departmentId);
-  if (!Number.isInteger(departmentId) || departmentId <= 0) errors.departmentId = "部門を選んでください";
+  if (!Number.isInteger(departmentId) || departmentId <= 0) errors.departmentId = "部署を選んでください";
 
   const docType = o.docType as DocType;
   if (!DOC_TYPES.includes(docType)) errors.docType = "書類種別を選んでください";

@@ -41,7 +41,7 @@ async function Content() {
         />
       ) : (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          部門が設定されていないため、書類を登録できません。システム管理者に部門の設定を依頼してください。
+          部署が設定されていないため、書類を登録できません。システム管理者に部署の設定を依頼してください。
         </p>
       )}
     </>

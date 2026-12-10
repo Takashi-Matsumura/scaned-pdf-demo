@@ -35,7 +35,7 @@ function load(id: number): DocumentRow {
 
 function requireManage(user: CurrentUser, doc: DocumentRow) {
   if (!canManageDocument(user, doc)) {
-    throw new UserError("この操作は文書の部門の部門管理者か、システム管理者が行います", 403);
+    throw new UserError("この操作は文書の部署の部署管理者か、システム管理者が行います", 403);
   }
 }
 
@@ -84,12 +84,12 @@ export async function correctDocument(user: CurrentUser, id: number, m: Document
   requireManage(user, doc);
   if (doc.status !== "registered") throw new UserError("登録済みの文書だけを訂正できます", 409);
   if (m.departmentId !== doc.department_id && user.role !== "admin") {
-    throw new UserError("部門の変更はシステム管理者だけが行えます", 403);
+    throw new UserError("部署の変更はシステム管理者だけが行えます", 403);
   }
   const changes = diffMetadata(doc, m);
   if (Object.keys(changes).length === 0) throw new UserError("変更された項目がありません", 400);
   const dept = getDepartment(m.departmentId);
-  if (!dept) throw new UserError("部門が見つかりません", 400);
+  if (!dept) throw new UserError("部署が見つかりません", 400);
   const deptProblem = departmentChoiceProblem(dept, doc.department_id);
   if (deptProblem) throw new UserError(deptProblem, 400);
 
@@ -297,11 +297,11 @@ export async function approveDisposal(user: CurrentUser, id: number) {
   }
 }
 
-// ---- 紙の原本の廃棄（スキャンした部門が行う） ----
+// ---- 紙の原本の廃棄（スキャンした部署が行う） ----
 
 export function markPaperDisposed(user: CurrentUser, id: number) {
   const doc = load(id);
-  if (!canWorkOnDocument(user, doc)) throw new UserError("原本の廃棄は、スキャンした部門が記録します", 403);
+  if (!canWorkOnDocument(user, doc)) throw new UserError("原本の廃棄は、スキャンした部署が記録します", 403);
   if (doc.status !== "registered") throw new UserError("登録が確定した文書だけ、原本を廃棄できます", 409);
   if (doc.paper_disposed_at) throw new UserError("すでに原本の廃棄を記録しています", 409);
   if (doc.paper_disposition === "保管") throw new UserError("原本を「保管」とした文書です。先にメタデータを訂正してください", 409);
@@ -343,7 +343,7 @@ export function listLinks(user: CurrentUser, id: number): LinkRow[] {
     )
     .all(id, id)
     .map((r) => plain<LinkRow>(r));
-  // 見る権限のない文書（他部門の確認待ちなど）は出さない
+  // 見る権限のない文書（他部署の確認待ちなど）は出さない
   return rows.filter((r) =>
     canViewDocument(user, { department_id: r.other_department_id, status: r.other_status as DocumentRow["status"] }),
   );
@@ -351,7 +351,7 @@ export function listLinks(user: CurrentUser, id: number): LinkRow[] {
 
 export function addLink(user: CurrentUser, fromId: number, toCode: string, relationRaw: string) {
   const from = load(fromId);
-  if (!canWorkOnDocument(user, from)) throw new UserError("関連文書のひも付けは、文書の部門の利用者が行います", 403);
+  if (!canWorkOnDocument(user, from)) throw new UserError("関連文書のひも付けは、文書の部署の利用者が行います", 403);
   if (from.status !== "registered") throw new UserError("登録済みの文書だけにひも付けられます", 409);
   const m = /^D?0*(\d{1,9})$/i.exec(toCode.trim());
   if (!m) throw new UserError("文書ID（例: D000123）を入力してください", 400);
@@ -384,7 +384,7 @@ export function removeLink(user: CurrentUser, docId: number, linkId: number) {
     .get(linkId) as { id: number; from_id: number; to_id: number; relation: string } | undefined;
   if (!link || (link.from_id !== docId && link.to_id !== docId)) throw new UserError("ひも付けが見つかりません", 404);
   const doc = load(docId);
-  if (!canWorkOnDocument(user, doc)) throw new UserError("関連文書のひも付けは、文書の部門の利用者が行います", 403);
+  if (!canWorkOnDocument(user, doc)) throw new UserError("関連文書のひも付けは、文書の部署の利用者が行います", 403);
   const now = nowIso();
   transaction(() => {
     db().prepare("UPDATE document_links SET removed_by = ?, removed_at = ? WHERE id = ?").run(user.id, now, linkId);

@@ -1,10 +1,10 @@
 import { groupDepartments, selectableDepartments, type Department } from "@/lib/docs/departments";
 
 /**
- * 部門の <option> を BoX3 の本部ごとの <optgroup> にまとめて出す（<select> の中に置く）。
- * 部門が多くても本部の見出しで探せるようにする。
- * - selectable: BoX3 にない部門を外す（currentId の部門だけは残す）
- * - withCode: 部門コードも表示する
+ * 部署の <option> を BoX3 の本部ごとの <optgroup> にまとめて出す（<select> の中に置く）。
+ * 部署が多くても本部の見出しで探せるようにする。
+ * - selectable: BoX3 にない部署を外す（currentId の部署だけは残す）
+ * - withCode: 部署コードも表示する
  */
 export default function DepartmentOptions({
   departments,

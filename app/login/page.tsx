@@ -6,7 +6,7 @@ import { buttonClass } from "../form-ui";
 import LoginForm from "./login-form";
 
 const OIDC_MESSAGES: Record<string, string> = {
-  pending: "利用の申請を受け付けました。システム管理者が役割と部門を決めて承認すると、使えるようになります。承認されたら、もう一度ログインしてください。",
+  pending: "利用の申請を受け付けました。システム管理者が役割と部署を決めて承認すると、使えるようになります。承認されたら、もう一度ログインしてください。",
   not_registered: "このアカウントは無効になっています。必要な場合はシステム管理者に問い合わせてください。",
   expired: "ログインに時間がかかりすぎたか、別の画面から始めたため、やり直してください。",
   cancelled: "ログインが中止されました。",

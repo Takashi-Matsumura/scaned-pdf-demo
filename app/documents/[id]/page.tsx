@@ -272,7 +272,7 @@ function MetadataTable({ doc }: { doc: DocumentRow }) {
 }
 
 const COLUMN_LABEL: Record<string, string> = {
-  department_id: "部門",
+  department_id: "部署",
   doc_type: FIELD_LABEL.docType,
   title: FIELD_LABEL.title,
   txn_date: FIELD_LABEL.txnDate,
