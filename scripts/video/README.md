@@ -36,7 +36,7 @@ GUIDE=department scripts/video/make-video.sh             # .video/department/dep
 | `make-demo-docs.mjs` | （`department`）架空の見積書・請求書・保守契約書・押印前の契約書（案）の PDF を作る |
 | `seed-department.mjs` | （`department`）撮影の前に、4 件の申請と 3 件の確定を済ませ、本文の読み取りを待つ（録画しない） |
 | `record-department.mjs` | （`department`）4 人を切り替えながら録画する。`browser-lib.mjs` は準備と録画で共通の操作 |
-| `cards.mjs` | タイトル画面とエンド画面（`department` は登場人物の画面も）を画像にする |
+| `cards.mjs` | タイトル画面とエンド画面（`department` は登場人物の画面と、役割が変わるところの区切りの画面も）を画像にする |
 | `compose.py` | 最初の画面・録画・エンド画面をつなげ、ナレーションを手順の開始時刻に置いて MP4 にする。録画の中の AI の待ち時間は切り取る |
 
 - 撮影は本番とは別のコンテナ（既定 `127.0.0.1:8021`、`DEMO_BASE_URL` で変更可）で行い、実際の書類やアカウントは使いません

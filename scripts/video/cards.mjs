@@ -40,6 +40,8 @@ const VIDEO = {
 }[GUIDE];
 if (!VIDEO) throw new Error(`GUIDE が不正です: ${GUIDE}`);
 const intro = [{ image: "title.png", id: "title" }];
+// 録画の途中に差し込む区切りの画面（役割が変わるところ）。compose.py が chapters.json を読む
+const chapters = [];
 
 await render(
   `<div style="font-size:30px;color:#737373;letter-spacing:.1em">スキャン書類の品質チェックと登録・検索</div>
@@ -70,6 +72,25 @@ if (GUIDE === "department") {
     `${S}/roles.png`,
   );
   intro.push({ image: "roles.png", id: "roles" });
+
+  // 役割が変わるところで、次の場面を短く説明する区切りの画面
+  const scenes = [
+    ["reg-login", roles[0], "スキャンした書類を AI でチェックして、登録を申請します"],
+    ["conf-login", roles[1], "申請を確かめて、確定か差し戻しをします。原本の廃棄の記録と、文書検索・AI 検索も見ていきます"],
+    ["admin-login", roles[2], "確定した文書の訂正・削除と、保存期限を過ぎた文書の廃棄の申請をします"],
+    ["viewer", roles[3], "全部署の文書を検索して、索引簿を出力します"],
+  ];
+  for (const [i, [before, [role, name, dept, color], summary]] of scenes.entries()) {
+    const image = `chapter-${before}.png`;
+    await render(
+      `<div style="font-size:26px;color:#8a8a8a;letter-spacing:.15em">${i + 1} / ${scenes.length}</div>
+      <div style="margin-top:28px;padding:18px 56px;border-radius:999px;background:${color};color:#fff;font-size:72px;font-weight:700">${role}</div>
+      <div style="font-size:38px;color:#262626;margin-top:30px">${name}<span style="font-size:28px;color:#8a8a8a;margin-left:16px">${dept}</span></div>
+      <div style="width:1100px;border-top:2px solid #e5e5e5;margin-top:44px;padding-top:40px;font-size:40px;line-height:1.6;color:#262626;text-align:center;word-break:keep-all;overflow-wrap:anywhere">${summary}</div>`,
+      `${S}/${image}`,
+    );
+    chapters.push({ before, image, seconds: 4 });
+  }
 }
 await render(
   `<div style="font-size:64px;font-weight:700;color:#171717">ご覧いただき、ありがとうございました</div>
@@ -79,5 +100,6 @@ await render(
 );
 // 最初に出す画面の順番（compose.py が読む）
 fs.writeFileSync(`${S}/intro.json`, JSON.stringify(intro));
+fs.writeFileSync(`${S}/chapters.json`, JSON.stringify(chapters));
 await browser.close();
 console.log("  タイトル・エンド画面を作りました");

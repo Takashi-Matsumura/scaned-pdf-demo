@@ -4,6 +4,7 @@
 
 - 最初に出す画面は intro.json（cards.mjs が作る。[{"image": "title.png", "id": "title"}, ...]）。無ければタイトル画面だけ
 - 録画の待ち時間（marks.json の cuts）は切り取り、ナレーションの位置もその分前に寄せる
+- chapters.json（cards.mjs が作る。[{"before": 手順のid, "image": ..., "seconds": 4}]）があれば、その手順の直前に区切りの画面を差し込む（無音）
 """
 import json, os, pathlib, subprocess, sys
 S = os.environ.get("VIDEO_WORK", str(pathlib.Path(__file__).resolve().parent.parent.parent / ".video"))
@@ -12,6 +13,8 @@ d = json.load(open(f"{S}/marks.json")); dur = json.load(open(f"{S}/durations.jso
 intro_path = pathlib.Path(S) / "intro.json"
 intro = json.loads(intro_path.read_text()) if intro_path.exists() else [{"image": "title.png", "id": "title"}]
 cuts = d.get("cuts", [])
+chapters_path = pathlib.Path(S) / "chapters.json"
+chapters = json.loads(chapters_path.read_text()) if chapters_path.exists() else []
 def run(args):
     r = subprocess.run(["ffmpeg", "-v", "error", "-y", *args], capture_output=True, text=True)
     if r.returncode: print(r.stderr); sys.exit(1)
@@ -42,12 +45,31 @@ def shifted(t):
     return t - sum(min(c["to"], t) - c["from"] for c in cuts if c["from"] < t)
 # 3) 最初の画面・録画・エンド画面をつなげる（クレジットはタイトルとエンド画面に入れる）
 run(["-loop", "1", "-i", f"{S}/end.png", "-t", "5", "-r", "30", "-vf", "format=yuv420p", "-c:v", "libx264", f"{S}/end.mp4"])
-parts += [f"{S}/rec.mp4", f"{S}/end.mp4"]
+# 区切りの画面の位置（切り取り後の録画の時刻）で録画を分け、間に差し込む
+mark_t = {m["id"]: m["t"] for m in d["marks"]}
+points = sorted((round(shifted(mark_t[c["before"]]), 3), i, c) for i, c in enumerate(chapters))
+last = 0.0
+for k, (pt, i, c) in enumerate(points):
+    run(["-loop", "1", "-i", f"{S}/{c['image']}", "-t", str(c["seconds"]), "-r", "30", "-vf", "format=yuv420p", "-c:v", "libx264", f"{S}/chapter{i}.mp4"])
+    if pt > last + 0.05:
+        run(["-i", f"{S}/rec.mp4", "-vf", f"trim=start={last}:end={pt},setpts=PTS-STARTPTS", "-r", "30", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", f"{S}/recpart{k}.mp4"])
+        parts.append(f"{S}/recpart{k}.mp4")
+    parts.append(f"{S}/chapter{i}.mp4")
+    last = pt
+if points:
+    run(["-i", f"{S}/rec.mp4", "-vf", f"trim=start={last},setpts=PTS-STARTPTS", "-r", "30", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", f"{S}/recpart-last.mp4"])
+    parts.append(f"{S}/recpart-last.mp4")
+else:
+    parts.append(f"{S}/rec.mp4")
+def inserted(t):
+    """録画の時刻（切り取り後）より前に差し込んだ区切りの画面の長さ"""
+    return sum(c["seconds"] for pt, _, c in points if pt <= t + 0.001)
+parts += [f"{S}/end.mp4"]
 inputs = [x for p in parts for x in ("-i", p)]
 run([*inputs, "-filter_complex", "".join(f"[{i}:v]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=0[out]", "-map", "[out]", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", f"{S}/video.mp4"])
 total = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f"{S}/video.mp4"], capture_output=True, text=True).stdout)
 # 4) ナレーションを手順の開始時刻に置く
-clips += [(m["id"], INTRO + shifted(m["t"]) + 0.3) for m in d["marks"]]
+clips += [(m["id"], INTRO + shifted(m["t"]) + inserted(shifted(m["t"])) + 0.3) for m in d["marks"]]
 inputs, filt = [], []
 for i, (cid, t) in enumerate(clips):
     inputs += ["-i", f"{S}/voice/{cid}.wav"]
