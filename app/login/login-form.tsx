@@ -1,11 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { buttonClass, Field, inputClass } from "../form-ui";
 
 export default function LoginForm() {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -24,9 +22,10 @@ export default function LoginForm() {
           });
           const data = (await res.json()) as { error?: string };
           if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-          // サーバ側でログイン後の行き先を決める
-          router.replace("/");
-          router.refresh();
+          // サーバ側でログイン後の行き先を決める。認証状態が変わったので、ルーターが覚えている内容
+          // （ログイン前の画面や、この画面の「確認しています…」の状態）を捨てて読み込み直す
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 上のとおり
+          window.location.assign("/");
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
           setBusy(false);
