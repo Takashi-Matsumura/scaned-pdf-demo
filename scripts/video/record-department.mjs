@@ -24,11 +24,11 @@ const now = () => (Date.now() - t0) / 1000;
 const marks = [];
 const cuts = [];
 
-/** 待ち時間を動画から切り取る（前後 0.3 秒は残す） */
-async function cut(fn) {
-  const from = now() + 0.3;
+/** 待ち時間を動画から切り取る（前後 margin 秒は残す） */
+async function cut(fn, { margin = 0.3 } = {}) {
+  const from = now() + margin;
   await fn();
-  const to = now() - 0.3;
+  const to = now() - margin;
   if (to > from) cuts.push({ from, to });
 }
 /** 手順。ナレーションの長さに満たなければ待つ（切り取った時間は数えない） */
@@ -51,9 +51,21 @@ const vt = (t, opts) => page.getByText(t, opts).filter({ visible: true });
 /** 画面の上の「対応すべきもの」の件数 */
 const todo = (label) => page.getByRole("link", { name: new RegExp(`^${label}`) });
 
-await page.goto(`${B}/login`);
-await page.mouse.move(W / 2, H / 2);
-await sleep(800);
+// 役割が変わるところ（ログアウト〜次の人のログイン画面）は切り取り、合成で区切りの画面を差し込む（cards.mjs の chapters）
+// ログイン画面の表示（BoX3 のボタンなど）が整うまでを切り取りに含める
+const switchUser = () =>
+  cut(async () => {
+    await o.logout();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: /でログイン/ }).waitFor();
+    await sleep(500);
+  }, { margin: 0 });
+
+await cut(async () => {
+  await page.goto(`${B}/login`);
+  await page.mouse.move(W / 2, H / 2);
+  await sleep(800);
+}, { margin: 0 });
 
 // ---- 登録者 ----
 await step("reg-login", async () => {
@@ -99,7 +111,7 @@ await step("reg-submitted", async () => {
   await sleep(1000);
   await moveTo(page.locator("tr:visible", { hasText: "株式会社ダミー印刷" }).getByText("確認待ち"));
 });
-await step(null, async () => { await o.logout(); });
+await switchUser();
 
 // ---- 確認者 ----
 await step("conf-login", async () => {
@@ -197,7 +209,7 @@ await step("ai-answer", async () => {
   const src = page.locator("a[href^='/documents/']:visible");
   if (await src.count()) await moveTo(src.first());
 });
-await step(null, async () => { await o.logout(); });
+await switchUser();
 
 // ---- 部署管理者 ----
 await step("admin-login", async () => {
@@ -253,7 +265,7 @@ await step("disposal", async () => {
   await sleep(800);
   await moveTo(vt(/さんが廃棄を申請しています/));
 });
-await step(null, async () => { await o.logout(); });
+await switchUser();
 
 // ---- 閲覧者 ----
 await step("viewer", async () => {
