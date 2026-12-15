@@ -1,4 +1,4 @@
-// 撮影用のデモ環境を準備する（demo-env.sh up から呼ぶ）：管理者のパスワード変更、架空の部署、登録者・確認者の作成と初期パスワードの変更
+// 撮影用のデモ環境を準備する（demo-env.sh up から呼ぶ）：管理者のパスワード変更、架空の部署、デモ用アカウントの作成と初期パスワードの変更
 const B = process.env.DEMO_BASE_URL ?? "http://127.0.0.1:8021";
 const H = { "content-type": "application/json", origin: B, "sec-fetch-site": "same-origin" };
 async function login(id, pw) {
@@ -17,9 +17,15 @@ let admin = await login("demo-admin", process.env.ADMIN_PW);
 admin = (await call(admin, "POST", "/api/account/password", { current: process.env.ADMIN_PW, next: DEMO_PW })).cookie;
 await call(admin, "POST", "/api/admin/departments", { code: "SOUMU", name: "総務部" });
 const dept = 1;
-for (const [loginId, name, role] of [["yamada", "山田 花子", "registrant"], ["suzuki", "鈴木 一郎", "confirmer"]]) {
-  const { j } = await call(admin, "POST", "/api/admin/users", { loginId, name, email: "", role, departmentId: dept });
+// 閲覧者（全部署）は部署を持たない
+for (const [loginId, name, role, departmentId] of [
+  ["yamada", "山田 花子", "registrant", dept],
+  ["suzuki", "鈴木 一郎", "confirmer", dept],
+  ["sato", "佐藤 美咲", "dept_admin", dept],
+  ["takahashi", "高橋 健", "viewer", null],
+]) {
+  const { j } = await call(admin, "POST", "/api/admin/users", { loginId, name, email: "", role, departmentId });
   const c = await login(loginId, j.password);
   await call(c, "POST", "/api/account/password", { current: j.password, next: DEMO_PW });
 }
-console.log("demo users ready: yamada (登録者), suzuki (確認者), department 総務部");
+console.log("demo users ready: yamada (登録者), suzuki (確認者), sato (部署管理者), takahashi (閲覧者), department 総務部");

@@ -32,19 +32,74 @@ async function render(html, path) {
   await page.screenshot({ path });
 }
 
+// GUIDE で動画を選ぶ（registrant＝登録者の操作説明（既定）、department＝部署での文書管理の流れ）
+const GUIDE = process.env.GUIDE || "registrant";
+const VIDEO = {
+  registrant: { name: "登録者の操作説明", flow: "スキャン → AI チェック → 目視での確認 → ファイル名の確認と登録の申請 → 部署の文書" },
+  department: { name: "部署での文書管理の流れ", flow: "登録者の申請 → 確認者の確定・差し戻し → 原本の廃棄の記録 → 検索 → 部署管理者の訂正・削除・廃棄の申請 → 閲覧者" },
+}[GUIDE];
+if (!VIDEO) throw new Error(`GUIDE が不正です: ${GUIDE}`);
+const intro = [{ image: "title.png", id: "title" }];
+// 録画の途中に差し込む区切りの画面（役割が変わるところ）。compose.py が chapters.json を読む
+const chapters = [];
+
 await render(
   `<div style="font-size:30px;color:#737373;letter-spacing:.1em">スキャン書類の品質チェックと登録・検索</div>
   <div style="font-size:104px;font-weight:700;color:#171717;margin-top:18px">そのスキャンは正しい？</div>
-  <div style="font-size:60px;font-weight:700;color:#404040;margin-top:24px;padding:10px 36px;border-radius:14px;background:#fff;border:2px solid #d4d4d4">登録者の操作説明</div>
-  <div style="font-size:32px;color:#525252;margin-top:56px">スキャン → AI チェック → 目視での確認 → ファイル名の確認と登録の申請 → 部署の文書</div>
+  <div style="font-size:60px;font-weight:700;color:#404040;margin-top:24px;padding:10px 36px;border-radius:14px;background:#fff;border:2px solid #d4d4d4">${VIDEO.name}</div>
+  <div style="font-size:${GUIDE === "department" ? 26 : 32}px;color:#525252;margin-top:56px">${VIDEO.flow}</div>
   <div style="position:absolute;bottom:60px;font-size:24px;color:#8a8a8a;text-align:center;line-height:1.8">画面の利用者・部署・書類は、説明のための架空のものです<br>ナレーション：VOICEVOX:四国めたん</div>`,
   `${S}/title.png`,
 );
+if (GUIDE === "department") {
+  // 登場人物（管理者を除く 4 つの役割）
+  const roles = [
+    ["登録者", "山田 花子", "総務部", "#0ea5e9", ["書類を AI&nbsp;でチェック", "目で確かめて、登録を申請"]],
+    ["確認者", "鈴木 一郎", "総務部", "#16a34a", ["申請を PDF&nbsp;と見比べる", "確定するか、理由を付けて、差し戻す", "紙の原本の廃棄を記録"]],
+    ["部署管理者", "佐藤 美咲", "総務部", "#d97706", ["確定した文書の訂正・削除", "保存期限を過ぎた文書の、廃棄の申請"]],
+    ["閲覧者（全部署）", "高橋 健", "部署なし", "#7c3aed", ["全部署の文書を検索・閲覧", "索引簿を CSV で出力（税務調査・監査）", "登録・確定はしない"]],
+  ];
+  const card = ([role, name, dept, color, items]) => `<div style="box-sizing:border-box;width:420px;background:#fff;border:2px solid #e5e5e5;border-top:10px solid ${color};border-radius:18px;padding:30px 30px 34px;box-shadow:0 6px 20px rgba(0,0,0,.06)">
+    <div style="font-size:40px;font-weight:700;color:${color}">${role}</div>
+    <div style="font-size:28px;color:#404040;margin-top:10px">${name}<span style="font-size:22px;color:#8a8a8a;margin-left:12px">${dept}</span></div>
+    <ul style="margin:24px 0 0;padding-left:26px;font-size:24px;line-height:1.75;word-break:keep-all;overflow-wrap:anywhere;color:#262626">${items.map((i) => `<li>${i}</li>`).join("")}</ul>
+  </div>`;
+  await render(
+    `<div style="font-size:56px;font-weight:700;color:#171717">登場する人と役割</div>
+    <div style="display:flex;gap:28px;margin-top:56px;align-items:stretch">${roles.map(card).join("")}</div>
+    <div style="font-size:30px;color:#404040;margin-top:56px">申請した本人とは別の人が確かめてから、正式に保存します</div>
+    <div style="font-size:24px;color:#8a8a8a;margin-top:18px">廃棄の承認、部署・利用者の管理はシステム管理者が行います（この動画では扱いません）</div>`,
+    `${S}/roles.png`,
+  );
+  intro.push({ image: "roles.png", id: "roles" });
+
+  // 役割が変わるところで、次の場面を短く説明する区切りの画面
+  const scenes = [
+    ["reg-login", roles[0], "スキャンした書類を AI でチェックして、登録を申請します"],
+    ["conf-login", roles[1], "申請を確かめて、確定か差し戻しをします。原本の廃棄の記録と、文書検索・AI 検索も見ていきます"],
+    ["admin-login", roles[2], "確定した文書の訂正・削除と、保存期限を過ぎた文書の廃棄の申請をします"],
+    ["viewer", roles[3], "全部署の文書を検索して、索引簿を出力します"],
+  ];
+  for (const [i, [before, [role, name, dept, color], summary]] of scenes.entries()) {
+    const image = `chapter-${before}.png`;
+    await render(
+      `<div style="font-size:26px;color:#8a8a8a;letter-spacing:.15em">${i + 1} / ${scenes.length}</div>
+      <div style="margin-top:28px;padding:18px 56px;border-radius:999px;background:${color};color:#fff;font-size:72px;font-weight:700">${role}</div>
+      <div style="font-size:38px;color:#262626;margin-top:30px">${name}<span style="font-size:28px;color:#8a8a8a;margin-left:16px">${dept}</span></div>
+      <div style="width:1100px;border-top:2px solid #e5e5e5;margin-top:44px;padding-top:40px;font-size:40px;line-height:1.6;color:#262626;text-align:center;word-break:keep-all;overflow-wrap:anywhere">${summary}</div>`,
+      `${S}/${image}`,
+    );
+    chapters.push({ before, image, seconds: 4 });
+  }
+}
 await render(
   `<div style="font-size:64px;font-weight:700;color:#171717">ご覧いただき、ありがとうございました</div>
-  <div style="font-size:30px;color:#525252;margin-top:40px">そのスキャンは正しい？ ／ 登録者の操作説明</div>
+  <div style="font-size:30px;color:#525252;margin-top:40px">そのスキャンは正しい？ ／ ${VIDEO.name}</div>
   <div style="font-size:34px;color:#404040;margin-top:90px">ナレーション：VOICEVOX:四国めたん</div>`,
   `${S}/end.png`,
 );
+// 最初に出す画面の順番（compose.py が読む）
+fs.writeFileSync(`${S}/intro.json`, JSON.stringify(intro));
+fs.writeFileSync(`${S}/chapters.json`, JSON.stringify(chapters));
 await browser.close();
 console.log("  タイトル・エンド画面を作りました");
