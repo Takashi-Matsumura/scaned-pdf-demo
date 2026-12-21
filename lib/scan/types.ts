@@ -32,6 +32,8 @@ export type ImageMetrics = {
   skewDeg: number;
   /** 左揃え度 - 右揃え度（負なら天地逆の疑い） */
   alignmentScore: number;
+  /** 文字の重心の上寄り度（0.5 - 重心の高さ / ページの高さ。負なら下寄りで天地逆の疑い） */
+  inkBalance: number;
   /** 縦方向の行構造の強さ / 横方向（1 を大きく超えると 90 度回転の疑い） */
   verticalRatio: number;
 };

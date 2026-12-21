@@ -15,6 +15,21 @@ export const THRESHOLDS = {
   skewWarnDeg: 1.0,
   skewNgDeg: 3.0,
   upsideDownScore: -0.25,
+  /**
+   * 文字の重心の上寄り度（0.5 - 重心の高さ / ページの高さ）。ふつうの書類は表題や宛名が上にあり、正になる。
+   * 揃え方だけで天地逆を疑っても、これ以上上に寄っていれば天地逆とはみなさない
+   * （発行元の住所や金額が右揃えの請求書を、天地逆と誤判定しないため）
+   */
+  upsideDownMaxBalance: 0.05,
+  /** 重心がこれ以上下に寄っていれば、揃え方の差が小さくても（upsideDownWeakScore 以下なら）天地逆とみなす */
+  upsideDownBottomBalance: -0.1,
+  upsideDownWeakScore: -0.1,
+  /**
+   * 揃え方に関係なく、重心がこれ以上下に寄っていれば「要確認」にする。
+   * 右揃えの欄が多い書類を逆さまにスキャンすると揃え方が正に振れ、上の判定では見逃すため。
+   * 正しい向きでも下に寄る書類（署名欄が下にある最終ページなど）がありうるので、NG にはしない
+   */
+  upsideDownWarnBalance: -0.12,
   verticalRatio: 1.15,
   blackBandRatio: 0.6,
   /** 辺の長さに対する「短い途切れ」の合計の割合。これを超えると文字の切れを疑う */
@@ -207,6 +222,23 @@ function alignmentScore(p: Points, deg: number, size: number): number {
   }
   if (lefts.length < 5) return 0;
   return clusterScore(lefts, 6) - clusterScore(rights, 6);
+}
+
+/** 文字の重心の上寄り度。0.5 - 重心の高さ / ページの高さ（上に寄っているほど正） */
+function inkBalance(p: Points, height: number): number {
+  if (p.n === 0 || height <= 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < p.n; i++) sum += p.ys[i];
+  return 0.5 - sum / p.n / height;
+}
+
+/**
+ * 天地逆かどうか。揃え方（alignment）と文字の重心（balance）の両方から判断する。
+ * 揃え方は右揃えの欄が多い書類で負に振れるため、重心が上に寄っていれば天地逆としない。
+ */
+function looksUpsideDown(alignment: number, balance: number): boolean {
+  if (alignment <= THRESHOLDS.upsideDownScore && balance < THRESHOLDS.upsideDownMaxBalance) return true;
+  return alignment <= THRESHOLDS.upsideDownWeakScore && balance <= THRESHOLDS.upsideDownBottomBalance;
 }
 
 /** 値の集合のうち、上位2つの塊（幅 ±tol）に入る割合 */
@@ -502,6 +534,7 @@ export async function analyzePage(
   const size = Math.max(g.width, g.height);
   let skewDeg = 0;
   let alignment = 0;
+  let balance = 0;
   let verticalRatio = 0;
   if (!blank && points.n > 500) {
     const coarse = bestAngle(points, 0, 10, 0.5, size);
@@ -510,6 +543,7 @@ export async function analyzePage(
     skewDeg = Math.round(fine.deg * 10) / 10;
     verticalRatio = vertical.score / fine.score;
     alignment = alignmentScore(points, fine.deg, size);
+    balance = inkBalance(points, g.height);
   }
 
   const frame: Frame = {
@@ -529,6 +563,7 @@ export async function analyzePage(
     sharpness: Math.round(sharpness * 10) / 10,
     skewDeg,
     alignmentScore: Math.round(alignment * 100) / 100,
+    inkBalance: Math.round(balance * 100) / 100,
     verticalRatio: Math.round(verticalRatio * 100) / 100,
   };
 
@@ -567,8 +602,10 @@ export async function analyzePage(
     if (!blurry) {
       if (verticalRatio > THRESHOLDS.verticalRatio) {
         add("rotated_90", "warn", "ページが90度回転しているか、縦書きの書類の可能性があります。向きを確認してください。");
-      } else if (alignment <= THRESHOLDS.upsideDownScore) {
+      } else if (looksUpsideDown(alignment, balance)) {
         add("upside_down", "ng", "ページの天地が逆になっている可能性があります。向きを直して再スキャンしてください。");
+      } else if (balance <= THRESHOLDS.upsideDownWarnBalance) {
+        add("upside_down", "warn", "文字がページの下側に寄っています。天地が逆になっていないか確認してください。");
       }
     }
   }
