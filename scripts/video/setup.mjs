@@ -15,7 +15,10 @@ async function call(cookie, method, path, body) {
 const DEMO_PW = process.env.DEMO_PW;
 let admin = await login("demo-admin", process.env.ADMIN_PW);
 admin = (await call(admin, "POST", "/api/account/password", { current: process.env.ADMIN_PW, next: DEMO_PW })).cookie;
-await call(admin, "POST", "/api/admin/departments", { code: "SOUMU", name: "総務部" });
+// 部署は DEMO_DEPT_CODE・DEMO_DEPT_NAME で変えられる（経理部向けの動画では ACCT・経理部）
+const DEPT_CODE = process.env.DEMO_DEPT_CODE || "SOUMU";
+const DEPT_NAME = process.env.DEMO_DEPT_NAME || "総務部";
+await call(admin, "POST", "/api/admin/departments", { code: DEPT_CODE, name: DEPT_NAME });
 const dept = 1;
 // 閲覧者（全部署）は部署を持たない
 for (const [loginId, name, role, departmentId] of [
@@ -28,4 +31,4 @@ for (const [loginId, name, role, departmentId] of [
   const c = await login(loginId, j.password);
   await call(c, "POST", "/api/account/password", { current: j.password, next: DEMO_PW });
 }
-console.log("demo users ready: yamada (登録者), suzuki (確認者), sato (部署管理者), takahashi (閲覧者), department 総務部");
+console.log(`demo users ready: yamada (登録者), suzuki (確認者), sato (部署管理者), takahashi (閲覧者), department ${DEPT_NAME}`);
